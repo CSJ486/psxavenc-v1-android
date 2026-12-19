@@ -1,0 +1,6 @@
+{
+  "name": "PSX Video Encoder",
+  "description": "Android frontend and NDK native library wrapper for ggieggie/psxavenc-hd with batch encoding, built-in output verifier, and FFmpeg LGPL support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

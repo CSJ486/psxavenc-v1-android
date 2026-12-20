@@ -42,25 +42,6 @@ static int round_up_16(int v)
 	return (v + 15) & ~15;
 }
 
-const char *psxavenc_status_name(psxavenc_status_t status)
-{
-	switch (status) {
-	case PSXAVENC_OK: return "OK";
-	case PSXAVENC_CANCELLED: return "CANCELLED";
-	case PSXAVENC_BUSY: return "BUSY";
-	case PSXAVENC_INVALID_ARGUMENT: return "INVALID_ARGUMENT";
-	case PSXAVENC_INPUT_OPEN_FAILED: return "INPUT_OPEN_FAILED";
-	case PSXAVENC_INPUT_UNSUPPORTED: return "INPUT_UNSUPPORTED";
-	case PSXAVENC_NO_STREAM: return "NO_STREAM";
-	case PSXAVENC_MULTIPLE_STREAMS: return "MULTIPLE_STREAMS";
-	case PSXAVENC_FRAME_TOO_LARGE: return "FRAME_TOO_LARGE";
-	case PSXAVENC_IO_ERROR: return "IO_ERROR";
-	case PSXAVENC_OUT_OF_MEMORY: return "OUT_OF_MEMORY";
-	case PSXAVENC_INTERNAL: return "INTERNAL";
-	default: return "UNKNOWN";
-	}
-}
-
 void psxavenc_cancel(void)
 {
 	atomic_store(&g_cancel_requested, true);

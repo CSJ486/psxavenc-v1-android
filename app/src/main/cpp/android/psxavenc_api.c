@@ -34,6 +34,14 @@ static int64_t monotonic_us_now(void)
 	return (int64_t)ts.tv_sec * 1000000LL + (int64_t)(ts.tv_nsec / 1000L);
 }
 
+static int round_up_16(int v)
+{
+	if (v <= 0) {
+		return 0;
+	}
+	return (v + 15) & ~15;
+}
+
 const char *psxavenc_status_name(psxavenc_status_t status)
 {
 	switch (status) {

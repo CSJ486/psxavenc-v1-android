@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
   push:
 
+permissions:
+  contents: read
+
 jobs:
   ffmpeg:
     name: Build FFmpeg (${{ matrix.abi }})
@@ -23,13 +26,26 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK & NDK r30
-        uses: android-actions/setup-android@v3
-
-      - name: Install NDK 30.0.16248370 and CMake 3.22.1
+      - name: Set up Android SDK, NDK 30.0.16248370, and CMake 3.22.1
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "ndk;30.0.16248370" "cmake;3.22.1"
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          if [ -x "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          else
+            SDKMANAGER="$(find "${SDK_ROOT}/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | sort -V | tail -n 1)"
+          fi
+          if [ -z "${SDKMANAGER}" ] || [ ! -x "${SDKMANAGER}" ]; then
+            echo "ERROR: sdkmanager not found under ${SDK_ROOT}/cmdline-tools" >&2
+            exit 1
+          fi
+          echo "Using sdkmanager: ${SDKMANAGER}"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "$(dirname "${SDKMANAGER}")" >> "${GITHUB_PATH}"
+          echo "${SDK_ROOT}/platform-tools" >> "${GITHUB_PATH}"
+          yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null || true
+          "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "ndk;30.0.16248370" "cmake;3.22.1"
 
       - name: Build static LGPL FFmpeg n7.1.6 for ${{ matrix.abi }}
         env:
@@ -53,9 +69,11 @@ jobs:
           if-no-files-found: ignore
 
   app:
-    name: Build Android Debug APK & Unit Tests
+    name: Build Android APKs (Debug & Release) & Unit Tests
     needs: ffmpeg
     runs-on: ubuntu-latest
+    outputs:
+      release_signing_mode: ${{ steps.signing.outputs.mode }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -66,13 +84,31 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install NDK 30.0.16248370, CMake 3.22.1, Platform 36
+      - name: Set up Android SDK, NDK 30.0.16248370, CMake 3.22.1, Platform 36
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;30.0.16248370" "cmake;3.22.1"
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          if [ -x "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          else
+            SDKMANAGER="$(find "${SDK_ROOT}/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | sort -V | tail -n 1)"
+          fi
+          if [ -z "${SDKMANAGER}" ] || [ ! -x "${SDKMANAGER}" ]; then
+            echo "ERROR: sdkmanager not found under ${SDK_ROOT}/cmdline-tools" >&2
+            exit 1
+          fi
+          echo "Using sdkmanager: ${SDKMANAGER}"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "$(dirname "${SDKMANAGER}")" >> "${GITHUB_PATH}"
+          echo "${SDK_ROOT}/platform-tools" >> "${GITHUB_PATH}"
+          yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null || true
+          "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;30.0.16248370" \
+            "cmake;3.22.1"
 
       - name: Download FFmpeg artifacts
         uses: actions/download-artifact@v4
@@ -84,33 +120,83 @@ jobs:
         run: |
           for abi in arm64-v8a armeabi-v7a x86 x86_64; do
             if [ -d "app/src/main/cpp/ffmpeg-android/ffmpeg-android-${abi}" ]; then
+              rm -rf "app/src/main/cpp/ffmpeg-android/${abi}"
               mv "app/src/main/cpp/ffmpeg-android/ffmpeg-android-${abi}" "app/src/main/cpp/ffmpeg-android/${abi}"
             fi
           done
 
-      - name: Build Debug APK and run JVM unit tests
+      - name: Prepare debug and release signing keystores
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+          if [ -n "${KEYSTORE_BASE64}" ] && [ -n "${SECRET_STORE_PASSWORD}" ] && [ -n "${SECRET_KEY_PASSWORD}" ]; then
+            printf '%s' "${KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/upload-key.jks"
+            echo "KEYSTORE_PATH=${RUNNER_TEMP}/upload-key.jks" >> "${GITHUB_ENV}"
+            echo "STORE_PASSWORD=${SECRET_STORE_PASSWORD}" >> "${GITHUB_ENV}"
+            echo "KEY_PASSWORD=${SECRET_KEY_PASSWORD}" >> "${GITHUB_ENV}"
+            echo "mode=repository-secret" >> "${GITHUB_OUTPUT}"
+          else
+            TEMP_PASS="ci-$(openssl rand -hex 12)"
+            echo "::add-mask::${TEMP_PASS}"
+            keytool -genkeypair -v \
+              -keystore "${RUNNER_TEMP}/ci-upload-key.jks" \
+              -storepass "${TEMP_PASS}" \
+              -alias upload \
+              -keypass "${TEMP_PASS}" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=PSX Video Encoder CI,O=GitHub Actions,C=US"
+            echo "KEYSTORE_PATH=${RUNNER_TEMP}/ci-upload-key.jks" >> "${GITHUB_ENV}"
+            echo "STORE_PASSWORD=${TEMP_PASS}" >> "${GITHUB_ENV}"
+            echo "KEY_PASSWORD=${TEMP_PASS}" >> "${GITHUB_ENV}"
+            echo "mode=ephemeral-ci" >> "${GITHUB_OUTPUT}"
+            echo "::warning::KEYSTORE_BASE64/STORE_PASSWORD/KEY_PASSWORD secrets not set; signed apk-release.apk with an ephemeral CI keystore."
+          fi
+
+      - name: Build Debug & Release APKs and run JVM unit tests
         run: |
           chmod +x gradlew tools/check-elf-alignment.sh
-          ./gradlew assembleDebug testDebugUnitTest -PforceNativeBuild=true --stacktrace
+          ./gradlew assembleDebug assembleRelease testDebugUnitTest -PforceNativeBuild=true --stacktrace
 
       - name: Verify 16 KB ELF alignment on all native .so outputs
         run: |
-          ./tools/check-elf-alignment.sh app/build/intermediates/stripped_native_libs/debug
+          ./tools/check-elf-alignment.sh \
+            app/build/intermediates/stripped_native_libs/debug \
+            app/build/intermediates/stripped_native_libs/release
 
-      - name: Collect stripped .so binaries by ABI
+      - name: Collect APKs and stripped .so binaries
         if: success()
         run: |
-          mkdir -p out-so
+          set -euo pipefail
+          mkdir -p out-apk out-so
+          cp app/build/outputs/apk/debug/app-debug.apk out-apk/apk-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk out-apk/apk-release.apk
+          ls -lh out-apk/
           for abi in arm64-v8a armeabi-v7a x86 x86_64; do
             cp "app/build/intermediates/stripped_native_libs/debug/stripDebugDebugSymbols/out/lib/${abi}/libpsxavenc.so" "out-so/libpsxavenc-${abi}.so" || true
           done
 
-      - name: Upload Debug APK
+      - name: Upload APKs (apk-debug.apk & apk-release.apk)
         uses: actions/upload-artifact@v4
         with:
-          name: psx-video-encoder-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: ignore
+          name: psx-video-encoder-apks
+          path: |
+            out-apk/apk-debug.apk
+            out-apk/apk-release.apk
+          if-no-files-found: error
 
       - name: Upload native shared libraries
         uses: actions/upload-artifact@v4
@@ -160,3 +246,44 @@ jobs:
           '
           ./build-host/psxavenc -t str2cd -s 160x120 -r 15 -x 2 /tmp/test.y4m /tmp/out.str
           ./build-host/psxavenc-verify /tmp/out.str str2cd 30
+
+  release:
+    name: Publish GitHub Release (APKs)
+    needs: [app, host]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download built APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: psx-video-encoder-apks
+          path: out-apk
+
+      - name: Verify APK files
+        run: ls -lh out-apk/apk-debug.apk out-apk/apk-release.apk
+
+      - name: Determine release tag
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "tag=build-${GITHUB_RUN_NUMBER}" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Create GitHub Release with APKs
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: PSX Video Encoder (${{ steps.meta.outputs.tag }})
+          body: |
+            Automated build from commit `${{ github.sha }}` (run #${{ github.run_number }}).
+
+            Included APKs:
+            - `apk-debug.apk`
+            - `apk-release.apk` (signing mode: `${{ needs.app.outputs.release_signing_mode }}`)
+          make_latest: "true"
+          files: |
+            out-apk/apk-debug.apk
+            out-apk/apk-release.apk

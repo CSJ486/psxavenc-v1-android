@@ -160,7 +160,8 @@ psxavenc_status_t psxavenc_avio_open_fd(int in_fd, const char *name_hint, AVForm
 	int ret = avformat_open_input(&fmt, hint, NULL, NULL);
 	if (ret < 0) {
 		if (fmt != NULL) {
-			AVIOContext *pb = fmt->pb;
+			bool custom_io = (fmt->flags & AVFMT_FLAG_CUSTOM_IO) != 0;
+			AVIOContext *pb = custom_io ? fmt->pb : NULL;
 			avformat_close_input(&fmt);
 			if (pb != NULL) {
 				av_freep(&pb->buffer);
@@ -183,7 +184,8 @@ psxavenc_status_t psxavenc_avio_open_fd(int in_fd, const char *name_hint, AVForm
 
 	ret = avformat_find_stream_info(fmt, NULL);
 	if (ret < 0) {
-		AVIOContext *pb = fmt->pb;
+		bool custom_io = (fmt->flags & AVFMT_FLAG_CUSTOM_IO) != 0;
+		AVIOContext *pb = custom_io ? fmt->pb : NULL;
 		avformat_close_input(&fmt);
 		if (pb != NULL) {
 			av_freep(&pb->buffer);
@@ -207,7 +209,8 @@ psxavenc_status_t psxavenc_avio_open_fd(int in_fd, const char *name_hint, AVForm
 
 void psxavenc_avio_close_fd(AVFormatContext **fmt, psxavenc_avio_fd_ctx_t **ctx) {
 	if (fmt != NULL && *fmt != NULL) {
-		AVIOContext *pb = (*fmt)->pb;
+		bool custom_io = ((*fmt)->flags & AVFMT_FLAG_CUSTOM_IO) != 0;
+		AVIOContext *pb = custom_io ? (*fmt)->pb : NULL;
 		avformat_close_input(fmt);
 		if (pb != NULL) {
 			av_freep(&pb->buffer);

@@ -8,6 +8,11 @@ on:
         required: false
         type: boolean
         default: false
+      beta_prerelease:
+        description: 'Mark GitHub Release as a Beta Pre-Release (leave false for standard Release)'
+        required: false
+        type: boolean
+        default: false
   push:
     tags:
       - 'v*'
@@ -818,18 +823,29 @@ jobs:
           (cd release-files && sha256sum * > SHA256SUMS.txt)
           ls -lh release-files/
 
-      - name: Determine release tag
+      - name: Determine release tag and channel
         id: meta
         env:
           APP_VERSION: ${{ needs.apk-build.outputs.version_name }}
+          BETA_INPUT: ${{ inputs.beta_prerelease }}
         run: |
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            echo "tag=${GITHUB_REF_NAME}" >> "${GITHUB_OUTPUT}"
-            echo "is_tag=true" >> "${GITHUB_OUTPUT}"
+            TAG="${GITHUB_REF_NAME}"
           else
-            echo "tag=v${APP_VERSION}-build-${GITHUB_RUN_NUMBER}" >> "${GITHUB_OUTPUT}"
-            echo "is_tag=false" >> "${GITHUB_OUTPUT}"
+            TAG="v${APP_VERSION}-build-${GITHUB_RUN_NUMBER}"
           fi
+          TAG_LOWER="$(printf '%s' "${TAG}" | tr '[:upper:]' '[:lower:]')"
+          if [[ "${BETA_INPUT}" == "true" || "${TAG_LOWER}" =~ -(beta|alpha|rc|pre)([.-]|$|[0-9]) ]]; then
+            IS_PRERELEASE="true"
+            CHANNEL="Beta (Pre-Release)"
+          else
+            IS_PRERELEASE="false"
+            CHANNEL="Release"
+          fi
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "is_prerelease=${IS_PRERELEASE}" >> "${GITHUB_OUTPUT}"
+          echo "channel=${CHANNEL}" >> "${GITHUB_OUTPUT}"
+          echo "Release tag: ${TAG} | Channel: ${CHANNEL}"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -838,12 +854,13 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: PSX/PS1 Video Encoder & Converter (${{ steps.meta.outputs.tag }})
           generate_release_notes: true
-          prerelease: ${{ steps.meta.outputs.is_tag != 'true' }}
-          make_latest: "${{ startsWith(github.ref, 'refs/tags/v') && 'true' || 'false' }}"
+          prerelease: ${{ steps.meta.outputs.is_prerelease == 'true' }}
+          make_latest: "${{ steps.meta.outputs.is_prerelease != 'true' && 'true' || 'false' }}"
           body: |
             Automated build from commit `${{ github.sha }}` (workflow run #${{ github.run_number }}).
 
             ### App Details
+            - **Release channel:** `${{ steps.meta.outputs.channel }}`
             - **Application ID:** `com.csj486.psxencoderandroidv1`
             - **Version:** `${{ needs.apk-build.outputs.version_name }}` (code `${{ needs.apk-build.outputs.version_code }}`)
             - **ABIs:** `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64` (16 KB ELF page-aligned)

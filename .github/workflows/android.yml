@@ -17,17 +17,16 @@ permissions:
   contents: read
 
 env:
-  FFMPEG_VERSION: 8.0.1
-  ANDROID_API_LEVEL: 23
-  NDK_VERSION: 30.0.16248370
-  CMAKE_VERSION: 3.22.1
-  BUILD_TOOLS_VERSION: 36.0.0
-  COMPILE_SDK_VERSION: 36
-  FFMPEG_ROOT: ${{ github.workspace }}/.build/ffmpeg
+  FFMPEG_VERSION: "8.0.1"
+  ANDROID_API_LEVEL: "23"
+  NDK_VERSION: "30.0.16248370"
+  CMAKE_VERSION: "3.22.1"
+  BUILD_TOOLS_VERSION: "36.0.0"
+  COMPILE_SDK_VERSION: "36"
 
 jobs:
   ffmpeg-source:
-    name: Verify Sources & Cache FFmpeg ${{ env.FFMPEG_VERSION }} Archive
+    name: Verify Sources & Cache FFmpeg 8.0.1 Archive
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -52,7 +51,7 @@ jobs:
         run: ./scripts/build-ffmpeg-android.sh --download-only
 
   ffmpeg-build:
-    name: Build & Cache FFmpeg ${{ env.FFMPEG_VERSION }} (${{ matrix.abi }})
+    name: Build & Cache FFmpeg 8.0.1 (${{ matrix.abi }})
     needs: ffmpeg-source
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -757,7 +756,7 @@ jobs:
             Automated build from commit `${{ github.sha }}` (run #${{ github.run_number }}).
             Application ID: `com.csj486.psxencoderandroidv1`
             Release signing mode: `${{ needs.apk-build.outputs.release_signing_mode }}`
-          make_latest: ${{ startsWith(github.ref, 'refs/tags/v') && 'true' || 'false' }}
+          make_latest: "${{ startsWith(github.ref, 'refs/tags/v') && 'true' || 'false' }}"
           fail_on_unmatched_files: false
           files: |
             release-files/psxavenc-android-debug.apk

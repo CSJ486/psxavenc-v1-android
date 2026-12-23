@@ -560,6 +560,8 @@ jobs:
     timeout-minutes: 35
     outputs:
       release_signing_mode: ${{ steps.signing.outputs.mode }}
+      version_name: ${{ steps.app_meta.outputs.version_name }}
+      version_code: ${{ steps.app_meta.outputs.version_code }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -683,11 +685,25 @@ jobs:
             echo "mode=ephemeral-ci" >> "${GITHUB_OUTPUT}"
           fi
 
-      - name: Build Debug & Release APKs and verify package badging + 16 KB ELF alignment
+      - name: Read app version metadata
+        id: app_meta
+        run: |
+          set -euo pipefail
+          VERSION_NAME="$(sed -n 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          VERSION_CODE="$(sed -n 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' app/build.gradle.kts | head -n 1)"
+          test -n "${VERSION_NAME}"
+          test -n "${VERSION_CODE}"
+          echo "version_name=${VERSION_NAME}" >> "${GITHUB_OUTPUT}"
+          echo "version_code=${VERSION_CODE}" >> "${GITHUB_OUTPUT}"
+          echo "App version: ${VERSION_NAME} (code ${VERSION_CODE})"
+
+      - name: Build Debug & Release APKs and Release AAB, verify badging + 16 KB ELF alignment
+        env:
+          APP_VERSION: ${{ steps.app_meta.outputs.version_name }}
         run: |
           set -euo pipefail
           chmod +x gradlew tools/check-elf-alignment.sh
-          ./gradlew :app:assembleDebug :app:assembleRelease -PforceNativeBuild=true --no-daemon
+          ./gradlew :app:assembleDebug :app:assembleRelease :app:bundleRelease -PforceNativeBuild=true --no-daemon
           ./tools/check-elf-alignment.sh \
             app/build/intermediates/stripped_native_libs/debug \
             app/build/intermediates/stripped_native_libs/release
@@ -697,17 +713,20 @@ jobs:
           fi
           "${AAPT2}" dump badging app/build/outputs/apk/debug/app-debug.apk | grep "name='com.csj486.psxencoderandroidv1'" >/dev/null
           "${AAPT2}" dump badging app/build/outputs/apk/release/app-release.apk | grep "name='com.csj486.psxencoderandroidv1'" >/dev/null
+          test -s app/build/outputs/bundle/release/app-release.aab
           mkdir -p out-apk
-          cp app/build/outputs/apk/debug/app-debug.apk out-apk/psxavenc-android-debug.apk
-          cp app/build/outputs/apk/release/app-release.apk out-apk/psxavenc-android-release.apk
+          cp app/build/outputs/apk/debug/app-debug.apk "out-apk/psxavenc-android-v${APP_VERSION}-debug.apk"
+          cp app/build/outputs/apk/release/app-release.apk "out-apk/psxavenc-android-v${APP_VERSION}-release.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "out-apk/psxavenc-android-v${APP_VERSION}-release.aab"
+          (cd out-apk && sha256sum *.apk *.aab > SHA256SUMS.txt)
+          ls -lh out-apk/
+          cat out-apk/SHA256SUMS.txt
 
-      - name: Upload psxavenc-android APKs
+      - name: Upload psxavenc-android APKs & AAB
         uses: actions/upload-artifact@v4
         with:
           name: psxavenc-android-apks
-          path: |
-            out-apk/psxavenc-android-debug.apk
-            out-apk/psxavenc-android-release.apk
+          path: out-apk/*
           if-no-files-found: error
 
   release:
@@ -717,7 +736,7 @@ jobs:
       (startsWith(github.ref, 'refs/tags/') ||
        github.event_name == 'workflow_dispatch' ||
        github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
-    needs: [apk-build, native-abi-build, android-unit-tests, host-sanitizers, ps1-emulator-test]
+    needs: [apk-build, native-abi-build, android-unit-tests, android-instrumentation-tests, host-sanitizers, ps1-emulator-test]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -728,12 +747,12 @@ jobs:
         with:
           path: release-artifacts
 
-      - name: Collect release files
+      - name: Collect release files & generate checksums
         run: |
           set -euo pipefail
           mkdir -p release-files
-          cp release-artifacts/psxavenc-android-apks/psxavenc-android-debug.apk release-files/
-          cp release-artifacts/psxavenc-android-apks/psxavenc-android-release.apk release-files/
+          cp release-artifacts/psxavenc-android-apks/*.apk release-files/
+          cp release-artifacts/psxavenc-android-apks/*.aab release-files/
           cp release-artifacts/psxavenc-android-native-libraries/psxavenc-android-native-libraries.zip release-files/
           if [ -f release-artifacts/psxavenc-android-test-results/psxavenc-android-test-results.zip ]; then
             cp release-artifacts/psxavenc-android-test-results/psxavenc-android-test-results.zip release-files/
@@ -741,31 +760,46 @@ jobs:
           if [ -f release-artifacts/psxavenc-ps1-emulator-results/psxavenc-ps1-emulator-results.zip ]; then
             cp release-artifacts/psxavenc-ps1-emulator-results/psxavenc-ps1-emulator-results.zip release-files/
           fi
+          (cd release-files && sha256sum * > SHA256SUMS.txt)
           ls -lh release-files/
 
       - name: Determine release tag
         id: meta
+        env:
+          APP_VERSION: ${{ needs.apk-build.outputs.version_name }}
         run: |
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             echo "tag=${GITHUB_REF_NAME}" >> "${GITHUB_OUTPUT}"
+            echo "is_tag=true" >> "${GITHUB_OUTPUT}"
           else
-            echo "tag=build-${GITHUB_RUN_NUMBER}" >> "${GITHUB_OUTPUT}"
+            echo "tag=v${APP_VERSION}-build-${GITHUB_RUN_NUMBER}" >> "${GITHUB_OUTPUT}"
+            echo "is_tag=false" >> "${GITHUB_OUTPUT}"
           fi
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           name: PSX/PS1 Video Encoder & Converter (${{ steps.meta.outputs.tag }})
-          body: |
-            Automated build from commit `${{ github.sha }}` (run #${{ github.run_number }}).
-            Application ID: `com.csj486.psxencoderandroidv1`
-            Release signing mode: `${{ needs.apk-build.outputs.release_signing_mode }}`
+          generate_release_notes: true
+          prerelease: ${{ steps.meta.outputs.is_tag != 'true' }}
           make_latest: "${{ startsWith(github.ref, 'refs/tags/v') && 'true' || 'false' }}"
+          body: |
+            Automated build from commit `${{ github.sha }}` (workflow run #${{ github.run_number }}).
+
+            ### App Details
+            - **Application ID:** `com.csj486.psxencoderandroidv1`
+            - **Version:** `${{ needs.apk-build.outputs.version_name }}` (code `${{ needs.apk-build.outputs.version_code }}`)
+            - **ABIs:** `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64` (16 KB ELF page-aligned)
+            - **Bundled FFmpeg:** `${{ env.FFMPEG_VERSION }}` (static LGPL v2.1+, offline)
+            - **Release signing mode:** `${{ needs.apk-build.outputs.release_signing_mode }}`
+
+            ### Included Downloads
+            - `psxavenc-android-v${{ needs.apk-build.outputs.version_name }}-debug.apk` — Debug APK (signed with debug keystore)
+            - `psxavenc-android-v${{ needs.apk-build.outputs.version_name }}-release.apk` — Release APK
+            - `psxavenc-android-v${{ needs.apk-build.outputs.version_name }}-release.aab` — Release Android App Bundle
+            - `psxavenc-android-native-libraries.zip` — Stripped `libpsxavenc.so` binaries for all 4 ABIs
+            - `SHA256SUMS.txt` — SHA-256 verification checksums for all release assets
           fail_on_unmatched_files: false
-          files: |
-            release-files/psxavenc-android-debug.apk
-            release-files/psxavenc-android-release.apk
-            release-files/psxavenc-android-native-libraries.zip
-            release-files/psxavenc-android-test-results.zip
-            release-files/psxavenc-ps1-emulator-results.zip
+          files: release-files/*

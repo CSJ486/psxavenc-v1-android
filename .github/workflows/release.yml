@@ -1,0 +1,305 @@
+name: Publish GitHub Release (Debug & Release)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag (e.g. v2.0). Leave blank for v<version>-build-<run_number>'
+        required: false
+        type: string
+        default: ''
+      release_name:
+        description: 'Optional release title. Leave blank for automatic title'
+        required: false
+        type: string
+        default: ''
+      include_aab:
+        description: 'Also build and attach Release AAB (.aab)'
+        required: false
+        type: boolean
+        default: true
+      prerelease:
+        description: 'Mark release as a pre-release'
+        required: false
+        type: boolean
+        default: false
+      make_latest:
+        description: 'Mark release as Latest (ignored for draft/pre-release)'
+        required: false
+        type: boolean
+        default: true
+      draft:
+        description: 'Save release as a draft instead of publishing immediately'
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  FFMPEG_VERSION: "8.0.1"
+  ANDROID_API_LEVEL: "23"
+  NDK_VERSION: "30.0.16248370"
+  CMAKE_VERSION: "3.22.1"
+  BUILD_TOOLS_VERSION: "36.0.0"
+  COMPILE_SDK_VERSION: "36"
+
+jobs:
+  build-and-release:
+    name: Build Debug & Release App and Publish GitHub Release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify scripts and pinned psxavenc-adp manifest
+        run: |
+          chmod +x scripts/*.sh tools/*.sh
+          bash -n scripts/*.sh tools/*.sh
+          ./scripts/fetch_psxavenc.sh --verify
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle caching
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore cached FFmpeg static libraries (arm64-v8a)
+        id: ff_arm64
+        uses: actions/cache@v4
+        with:
+          path: .build/ffmpeg/arm64-v8a
+          key: ffmpeg-abi-${{ env.FFMPEG_VERSION }}-ndk${{ env.NDK_VERSION }}-api${{ env.ANDROID_API_LEVEL }}-arm64-v8a-${{ hashFiles('tools/ffmpeg.lock', 'scripts/build-ffmpeg-android.sh') }}
+
+      - name: Restore cached FFmpeg static libraries (armeabi-v7a)
+        id: ff_arm32
+        uses: actions/cache@v4
+        with:
+          path: .build/ffmpeg/armeabi-v7a
+          key: ffmpeg-abi-${{ env.FFMPEG_VERSION }}-ndk${{ env.NDK_VERSION }}-api${{ env.ANDROID_API_LEVEL }}-armeabi-v7a-${{ hashFiles('tools/ffmpeg.lock', 'scripts/build-ffmpeg-android.sh') }}
+
+      - name: Restore cached FFmpeg static libraries (x86)
+        id: ff_x86
+        uses: actions/cache@v4
+        with:
+          path: .build/ffmpeg/x86
+          key: ffmpeg-abi-${{ env.FFMPEG_VERSION }}-ndk${{ env.NDK_VERSION }}-api${{ env.ANDROID_API_LEVEL }}-x86-${{ hashFiles('tools/ffmpeg.lock', 'scripts/build-ffmpeg-android.sh') }}
+
+      - name: Restore cached FFmpeg static libraries (x86_64)
+        id: ff_x86_64
+        uses: actions/cache@v4
+        with:
+          path: .build/ffmpeg/x86_64
+          key: ffmpeg-abi-${{ env.FFMPEG_VERSION }}-ndk${{ env.NDK_VERSION }}-api${{ env.ANDROID_API_LEVEL }}-x86_64-${{ hashFiles('tools/ffmpeg.lock', 'scripts/build-ffmpeg-android.sh') }}
+
+      - name: Restore or cache FFmpeg source tarball
+        id: cache-ffmpeg-dl
+        if: >-
+          steps.ff_arm64.outputs.cache-hit != 'true' ||
+          steps.ff_arm32.outputs.cache-hit != 'true' ||
+          steps.ff_x86.outputs.cache-hit != 'true' ||
+          steps.ff_x86_64.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: .build/ffmpeg/downloads
+          key: ffmpeg-dl-${{ env.FFMPEG_VERSION }}-${{ hashFiles('tools/ffmpeg.lock') }}
+
+      - name: Set up Android SDK, NDK & CMake
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "${SDKMANAGER}" ]; then
+            SDKMANAGER="$(find "${SDK_ROOT}/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | sort -V | tail -n 1)"
+          fi
+          test -x "${SDKMANAGER}"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "ANDROID_NDK_HOME=${SDK_ROOT}/ndk/${NDK_VERSION}" >> "${GITHUB_ENV}"
+          echo "$(dirname "${SDKMANAGER}")" >> "${GITHUB_PATH}"
+          yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null 2>&1 || true
+          "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "platform-tools" "platforms;android-${COMPILE_SDK_VERSION}" "build-tools;${BUILD_TOOLS_VERSION}" "ndk;${NDK_VERSION}" "cmake;${CMAKE_VERSION}"
+
+      - name: Ensure static FFmpeg libraries exist for all 4 ABIs
+        run: |
+          set -euo pipefail
+          chmod +x scripts/build-ffmpeg-android.sh
+          NEED_DOWNLOAD=0
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            if [ ! -s ".build/ffmpeg/${abi}/lib/libavformat.a" ]; then
+              NEED_DOWNLOAD=1
+              break
+            fi
+          done
+          if [ "${NEED_DOWNLOAD}" -eq 1 ]; then
+            ./scripts/build-ffmpeg-android.sh --download-only
+          fi
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            if [ ! -s ".build/ffmpeg/${abi}/lib/libavformat.a" ]; then
+              echo "Building static LGPL FFmpeg ${FFMPEG_VERSION} for ${abi}..."
+              ./scripts/build-ffmpeg-android.sh --abi "${abi}" --jobs "$(nproc)"
+            fi
+          done
+          ./scripts/build-ffmpeg-android.sh --verify-libs
+
+      - name: Prepare debug and release signing keystores
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair -noprompt \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+          if [ -n "${KEYSTORE_BASE64}" ] && [ -n "${SECRET_STORE_PASSWORD}" ] && [ -n "${SECRET_KEY_PASSWORD}" ]; then
+            printf '%s' "${KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/upload-key.jks"
+            echo "KEYSTORE_PATH=${RUNNER_TEMP}/upload-key.jks" >> "${GITHUB_ENV}"
+            echo "STORE_PASSWORD=${SECRET_STORE_PASSWORD}" >> "${GITHUB_ENV}"
+            echo "KEY_PASSWORD=${SECRET_KEY_PASSWORD}" >> "${GITHUB_ENV}"
+            echo "mode=repository-secret" >> "${GITHUB_OUTPUT}"
+          else
+            TEMP_PASS="ci-$(openssl rand -hex 12)"
+            echo "::add-mask::${TEMP_PASS}"
+            keytool -genkeypair -noprompt \
+              -keystore "${RUNNER_TEMP}/ci-upload-key.jks" \
+              -storepass "${TEMP_PASS}" \
+              -alias upload \
+              -keypass "${TEMP_PASS}" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=PSX Video Encoder CI,O=GitHub Actions,C=US"
+            echo "KEYSTORE_PATH=${RUNNER_TEMP}/ci-upload-key.jks" >> "${GITHUB_ENV}"
+            echo "STORE_PASSWORD=${TEMP_PASS}" >> "${GITHUB_ENV}"
+            echo "KEY_PASSWORD=${TEMP_PASS}" >> "${GITHUB_ENV}"
+            echo "mode=ephemeral-ci" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Read app metadata and determine release tag
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          INPUT_NAME: ${{ inputs.release_name }}
+        run: |
+          set -euo pipefail
+          VERSION_NAME="$(sed -n 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          VERSION_CODE="$(sed -n 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' app/build.gradle.kts | head -n 1)"
+          test -n "${VERSION_NAME}"
+          test -n "${VERSION_CODE}"
+          TAG="${INPUT_TAG}"
+          if [ -z "${TAG}" ]; then
+            TAG="v${VERSION_NAME}-build-${GITHUB_RUN_NUMBER}"
+          fi
+          TITLE="${INPUT_NAME}"
+          if [ -z "${TITLE}" ]; then
+            TITLE="PSX/PS1 Video Encoder & Converter (${TAG})"
+          fi
+          echo "version_name=${VERSION_NAME}" >> "${GITHUB_OUTPUT}"
+          echo "version_code=${VERSION_CODE}" >> "${GITHUB_OUTPUT}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "title=${TITLE}" >> "${GITHUB_OUTPUT}"
+          echo "Preparing release ${TAG} for v${VERSION_NAME} (code ${VERSION_CODE})"
+
+      - name: Build Debug & Release artifacts and verify alignment + JNI symbols
+        env:
+          APP_VERSION: ${{ steps.meta.outputs.version_name }}
+          INCLUDE_AAB: ${{ inputs.include_aab }}
+        run: |
+          set -euo pipefail
+          chmod +x gradlew tools/check-elf-alignment.sh
+          GRADLE_TASKS=":app:assembleDebug :app:assembleRelease"
+          if [ "${INCLUDE_AAB}" = "true" ]; then
+            GRADLE_TASKS="${GRADLE_TASKS} :app:bundleRelease"
+          fi
+          ./gradlew ${GRADLE_TASKS} -PforceNativeBuild=true --no-daemon
+
+          ./tools/check-elf-alignment.sh \
+            app/build/intermediates/stripped_native_libs/debug \
+            app/build/intermediates/stripped_native_libs/release
+
+          AAPT2="${ANDROID_SDK_ROOT}/build-tools/${BUILD_TOOLS_VERSION}/aapt2"
+          if [ ! -x "${AAPT2}" ]; then
+            AAPT2="$(find "${ANDROID_SDK_ROOT}/build-tools" -type f -name aapt2 | sort -V | tail -n 1)"
+          fi
+          "${AAPT2}" dump badging app/build/outputs/apk/debug/app-debug.apk | grep "name='com.csj486.psxencoderandroidv1'" >/dev/null
+          "${AAPT2}" dump badging app/build/outputs/apk/release/app-release.apk | grep "name='com.csj486.psxencoderandroidv1'" >/dev/null
+
+          LLVM_STRINGS="$(find "${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}" -type f -name llvm-strings | head -n 1)"
+          LLVM_NM="$(find "${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}" -type f -name llvm-nm | head -n 1)"
+          mkdir -p release-files native-libs-staging
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            so="app/build/intermediates/stripped_native_libs/release/stripReleaseDebugSymbols/out/lib/${abi}/libpsxavenc.so"
+            test -f "${so}"
+            "${LLVM_NM}" -D "${so}" | grep "JNI_OnLoad" >/dev/null
+            "${LLVM_STRINGS}" "${so}" | grep "com/csj486/psxencoderandroidv1/nativebridge/NativePsxAvEnc" >/dev/null
+            mkdir -p "native-libs-staging/${abi}"
+            cp "${so}" "native-libs-staging/${abi}/libpsxavenc.so"
+          done
+          (cd native-libs-staging && zip -r ../release-files/psxavenc-android-native-libraries.zip .)
+
+          cp app/build/outputs/apk/debug/app-debug.apk "release-files/psxavenc-android-v${APP_VERSION}-debug.apk"
+          cp app/build/outputs/apk/release/app-release.apk "release-files/psxavenc-android-v${APP_VERSION}-release.apk"
+          if [ "${INCLUDE_AAB}" = "true" ]; then
+            test -s app/build/outputs/bundle/release/app-release.aab
+            cp app/build/outputs/bundle/release/app-release.aab "release-files/psxavenc-android-v${APP_VERSION}-release.aab"
+          fi
+          (cd release-files && sha256sum * > SHA256SUMS.txt)
+          ls -lh release-files/
+          cat release-files/SHA256SUMS.txt
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: psxavenc-release-${{ steps.meta.outputs.tag }}
+          path: release-files/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ steps.meta.outputs.title }}
+          draft: ${{ inputs.draft }}
+          prerelease: ${{ inputs.prerelease }}
+          make_latest: "${{ (inputs.make_latest && !inputs.prerelease && !inputs.draft) && 'true' || 'false' }}"
+          generate_release_notes: true
+          body: |
+            Manual release build from commit `${{ github.sha }}` (workflow run #${{ github.run_number }}).
+
+            ### App Details
+            - **Application ID:** `com.csj486.psxencoderandroidv1`
+            - **Version:** `${{ steps.meta.outputs.version_name }}` (code `${{ steps.meta.outputs.version_code }}`)
+            - **ABIs:** `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64` (16 KB ELF page-aligned)
+            - **Bundled FFmpeg:** `${{ env.FFMPEG_VERSION }}` (static LGPL v2.1+, offline)
+            - **Release signing mode:** `${{ steps.signing.outputs.mode }}`
+
+            ### Included Downloads
+            - `psxavenc-android-v${{ steps.meta.outputs.version_name }}-debug.apk` — Debug APK (signed with debug keystore)
+            - `psxavenc-android-v${{ steps.meta.outputs.version_name }}-release.apk` — Release APK
+            - `psxavenc-android-v${{ steps.meta.outputs.version_name }}-release.aab` — Release Android App Bundle (when `include_aab` is enabled)
+            - `psxavenc-android-native-libraries.zip` — Stripped `libpsxavenc.so` binaries for all 4 ABIs
+            - `SHA256SUMS.txt` — SHA-256 verification checksums for all release assets
+          fail_on_unmatched_files: false
+          files: release-files/*

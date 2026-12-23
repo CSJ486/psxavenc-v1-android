@@ -1,4 +1,3 @@
-# UNVERIFIED: Authored offline without GitHub Actions execution on live runners.
 name: Android, Native ABI, Emulator & Host CI
 
 on:
@@ -10,6 +9,10 @@ on:
       - '**'
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -18,12 +21,41 @@ env:
   ANDROID_API_LEVEL: 23
   NDK_VERSION: 30.0.16248370
   CMAKE_VERSION: 3.22.1
+  BUILD_TOOLS_VERSION: 36.0.0
+  COMPILE_SDK_VERSION: 36
   FFMPEG_ROOT: ${{ github.workspace }}/.build/ffmpeg
 
 jobs:
+  ffmpeg-source:
+    name: Verify Sources & Cache FFmpeg ${{ env.FFMPEG_VERSION }} Archive
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check shell script syntax and pinned psxavenc-adp manifest
+        run: |
+          chmod +x scripts/*.sh tools/*.sh tests/ps1-emulator/*.sh
+          bash -n scripts/*.sh tools/*.sh tests/ps1-emulator/*.sh
+          ./scripts/fetch_psxavenc.sh --verify
+
+      - name: Cache FFmpeg ${{ env.FFMPEG_VERSION }} source tarball
+        id: cache-ffmpeg-dl
+        uses: actions/cache@v4
+        with:
+          path: .build/ffmpeg/downloads
+          key: ffmpeg-dl-${{ env.FFMPEG_VERSION }}-${{ hashFiles('tools/ffmpeg.lock') }}
+
+      - name: Download and verify FFmpeg ${{ env.FFMPEG_VERSION }} source tarball
+        if: steps.cache-ffmpeg-dl.outputs.cache-hit != 'true'
+        run: ./scripts/build-ffmpeg-android.sh --download-only
+
   ffmpeg-build:
     name: Build & Cache FFmpeg ${{ env.FFMPEG_VERSION }} (${{ matrix.abi }})
+    needs: ffmpeg-source
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: true
       matrix:
@@ -32,23 +64,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Verify pinned psxavenc-adp source manifest
-        run: |
-          chmod +x scripts/fetch_psxavenc.sh scripts/build-ffmpeg-android.sh
-          ./scripts/fetch_psxavenc.sh --verify
-
-      - name: Cache FFmpeg ${{ env.FFMPEG_VERSION }} source tarball
-        uses: actions/cache@v4
-        with:
-          path: .build/ffmpeg/downloads
-          key: ffmpeg-dl-${{ env.FFMPEG_VERSION }}-${{ hashFiles('tools/ffmpeg.lock') }}
-
       - name: Cache compiled FFmpeg ${{ env.FFMPEG_VERSION }} (${{ matrix.abi }})
         id: cache-ffmpeg-abi
         uses: actions/cache@v4
         with:
           path: .build/ffmpeg/${{ matrix.abi }}
           key: ffmpeg-abi-${{ env.FFMPEG_VERSION }}-ndk${{ env.NDK_VERSION }}-api${{ env.ANDROID_API_LEVEL }}-${{ matrix.abi }}-${{ hashFiles('tools/ffmpeg.lock', 'scripts/build-ffmpeg-android.sh') }}
+
+      - name: Restore cached FFmpeg ${{ env.FFMPEG_VERSION }} source tarball
+        if: steps.cache-ffmpeg-abi.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: .build/ffmpeg/downloads
+          key: ffmpeg-dl-${{ env.FFMPEG_VERSION }}-${{ hashFiles('tools/ffmpeg.lock') }}
 
       - name: Set up Android NDK ${{ env.NDK_VERSION }}
         if: steps.cache-ffmpeg-abi.outputs.cache-hit != 'true'
@@ -59,22 +87,24 @@ jobs:
           if [ ! -x "${SDKMANAGER}" ]; then
             SDKMANAGER="$(find "${SDK_ROOT}/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | sort -V | tail -n 1)"
           fi
+          test -x "${SDKMANAGER}"
           echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "${GITHUB_ENV}"
           echo "ANDROID_HOME=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "ANDROID_NDK_HOME=${SDK_ROOT}/ndk/${NDK_VERSION}" >> "${GITHUB_ENV}"
           echo "$(dirname "${SDKMANAGER}")" >> "${GITHUB_PATH}"
-          yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null || true
+          yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null 2>&1 || true
           "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "ndk;${NDK_VERSION}"
 
       - name: Build static LGPL FFmpeg ${{ env.FFMPEG_VERSION }} (${{ matrix.abi }})
         if: steps.cache-ffmpeg-abi.outputs.cache-hit != 'true'
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/${{ env.NDK_VERSION }}
         run: |
+          chmod +x scripts/build-ffmpeg-android.sh
           ./scripts/build-ffmpeg-android.sh --abi "${{ matrix.abi }}" --jobs "$(nproc)"
 
       - name: Verify compiled FFmpeg headers and static libraries (${{ matrix.abi }})
         run: |
-          ./scripts/build-ffmpeg-android.sh --verify --abi "${{ matrix.abi }}"
+          chmod +x scripts/build-ffmpeg-android.sh
+          ./scripts/build-ffmpeg-android.sh --verify-libs --abi "${{ matrix.abi }}"
 
       - name: Upload FFmpeg configure log on failure
         if: failure()
@@ -88,6 +118,7 @@ jobs:
     name: Build & Verify Native libpsxavenc.so (4 ABIs)
     needs: ffmpeg-build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -98,29 +129,47 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Restore cached FFmpeg static libraries (4 ABIs)
+      - name: Set up Gradle caching
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore cached FFmpeg static libraries (arm64-v8a)
+        id: ff_arm64
         uses: actions/cache/restore@v4
         with:
           path: .build/ffmpeg/arm64-v8a
           key: ffmpeg-abi-${{ env.FFMPEG_VERSION }}-ndk${{ env.NDK_VERSION }}-api${{ env.ANDROID_API_LEVEL }}-arm64-v8a-${{ hashFiles('tools/ffmpeg.lock', 'scripts/build-ffmpeg-android.sh') }}
 
       - name: Restore cached FFmpeg static libraries (armeabi-v7a)
+        id: ff_arm32
         uses: actions/cache/restore@v4
         with:
           path: .build/ffmpeg/armeabi-v7a
           key: ffmpeg-abi-${{ env.FFMPEG_VERSION }}-ndk${{ env.NDK_VERSION }}-api${{ env.ANDROID_API_LEVEL }}-armeabi-v7a-${{ hashFiles('tools/ffmpeg.lock', 'scripts/build-ffmpeg-android.sh') }}
 
       - name: Restore cached FFmpeg static libraries (x86)
+        id: ff_x86
         uses: actions/cache/restore@v4
         with:
           path: .build/ffmpeg/x86
           key: ffmpeg-abi-${{ env.FFMPEG_VERSION }}-ndk${{ env.NDK_VERSION }}-api${{ env.ANDROID_API_LEVEL }}-x86-${{ hashFiles('tools/ffmpeg.lock', 'scripts/build-ffmpeg-android.sh') }}
 
       - name: Restore cached FFmpeg static libraries (x86_64)
+        id: ff_x86_64
         uses: actions/cache/restore@v4
         with:
           path: .build/ffmpeg/x86_64
           key: ffmpeg-abi-${{ env.FFMPEG_VERSION }}-ndk${{ env.NDK_VERSION }}-api${{ env.ANDROID_API_LEVEL }}-x86_64-${{ hashFiles('tools/ffmpeg.lock', 'scripts/build-ffmpeg-android.sh') }}
+
+      - name: Restore FFmpeg tarball if any ABI cache missed
+        if: >-
+          steps.ff_arm64.outputs.cache-hit != 'true' ||
+          steps.ff_arm32.outputs.cache-hit != 'true' ||
+          steps.ff_x86.outputs.cache-hit != 'true' ||
+          steps.ff_x86_64.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: .build/ffmpeg/downloads
+          key: ffmpeg-dl-${{ env.FFMPEG_VERSION }}-${{ hashFiles('tools/ffmpeg.lock') }}
 
       - name: Set up Android SDK, NDK ${{ env.NDK_VERSION }} & CMake ${{ env.CMAKE_VERSION }}
         run: |
@@ -130,15 +179,42 @@ jobs:
           if [ ! -x "${SDKMANAGER}" ]; then
             SDKMANAGER="$(find "${SDK_ROOT}/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | sort -V | tail -n 1)"
           fi
+          test -x "${SDKMANAGER}"
           echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "${GITHUB_ENV}"
           echo "ANDROID_HOME=${SDK_ROOT}" >> "${GITHUB_ENV}"
-          yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null || true
-          "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "platforms;android-36" "build-tools;36.0.0" "ndk;${NDK_VERSION}" "cmake;${CMAKE_VERSION}"
+          echo "ANDROID_NDK_HOME=${SDK_ROOT}/ndk/${NDK_VERSION}" >> "${GITHUB_ENV}"
+          echo "$(dirname "${SDKMANAGER}")" >> "${GITHUB_PATH}"
+          yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null 2>&1 || true
+          "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "platforms;android-${COMPILE_SDK_VERSION}" "build-tools;${BUILD_TOOLS_VERSION}" "ndk;${NDK_VERSION}" "cmake;${CMAKE_VERSION}"
 
-      - name: Verify FFmpeg libraries for all 4 ABIs
+      - name: Ensure FFmpeg libraries exist for all 4 ABIs
         run: |
+          set -euo pipefail
           chmod +x scripts/build-ffmpeg-android.sh
-          ./scripts/build-ffmpeg-android.sh --verify
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            if [ ! -s ".build/ffmpeg/${abi}/lib/libavformat.a" ]; then
+              echo "Cache miss for ${abi}; building static FFmpeg ${FFMPEG_VERSION}..."
+              ./scripts/build-ffmpeg-android.sh --abi "${abi}" --jobs "$(nproc)"
+            fi
+          done
+          ./scripts/build-ffmpeg-android.sh --verify-libs
+
+      - name: Ensure debug signing keystore exists
+        run: |
+          set -euo pipefail
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair -noprompt \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
 
       - name: Build native libraries and verify 16 KB ELF alignment & JNI symbols
         run: |
@@ -169,6 +245,7 @@ jobs:
     name: JVM & Robolectric Unit Tests
     needs: ffmpeg-build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -179,31 +256,49 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Set up Gradle caching
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Restore cached FFmpeg static libraries (arm64-v8a)
+        id: ff_arm64
         uses: actions/cache/restore@v4
         with:
           path: .build/ffmpeg/arm64-v8a
           key: ffmpeg-abi-${{ env.FFMPEG_VERSION }}-ndk${{ env.NDK_VERSION }}-api${{ env.ANDROID_API_LEVEL }}-arm64-v8a-${{ hashFiles('tools/ffmpeg.lock', 'scripts/build-ffmpeg-android.sh') }}
 
       - name: Restore cached FFmpeg static libraries (armeabi-v7a)
+        id: ff_arm32
         uses: actions/cache/restore@v4
         with:
           path: .build/ffmpeg/armeabi-v7a
           key: ffmpeg-abi-${{ env.FFMPEG_VERSION }}-ndk${{ env.NDK_VERSION }}-api${{ env.ANDROID_API_LEVEL }}-armeabi-v7a-${{ hashFiles('tools/ffmpeg.lock', 'scripts/build-ffmpeg-android.sh') }}
 
       - name: Restore cached FFmpeg static libraries (x86)
+        id: ff_x86
         uses: actions/cache/restore@v4
         with:
           path: .build/ffmpeg/x86
           key: ffmpeg-abi-${{ env.FFMPEG_VERSION }}-ndk${{ env.NDK_VERSION }}-api${{ env.ANDROID_API_LEVEL }}-x86-${{ hashFiles('tools/ffmpeg.lock', 'scripts/build-ffmpeg-android.sh') }}
 
       - name: Restore cached FFmpeg static libraries (x86_64)
+        id: ff_x86_64
         uses: actions/cache/restore@v4
         with:
           path: .build/ffmpeg/x86_64
           key: ffmpeg-abi-${{ env.FFMPEG_VERSION }}-ndk${{ env.NDK_VERSION }}-api${{ env.ANDROID_API_LEVEL }}-x86_64-${{ hashFiles('tools/ffmpeg.lock', 'scripts/build-ffmpeg-android.sh') }}
 
-      - name: Set up Android SDK & NDK
+      - name: Restore FFmpeg tarball if any ABI cache missed
+        if: >-
+          steps.ff_arm64.outputs.cache-hit != 'true' ||
+          steps.ff_arm32.outputs.cache-hit != 'true' ||
+          steps.ff_x86.outputs.cache-hit != 'true' ||
+          steps.ff_x86_64.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: .build/ffmpeg/downloads
+          key: ffmpeg-dl-${{ env.FFMPEG_VERSION }}-${{ hashFiles('tools/ffmpeg.lock') }}
+
+      - name: Set up Android SDK, NDK ${{ env.NDK_VERSION }} & CMake ${{ env.CMAKE_VERSION }}
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
@@ -211,17 +306,48 @@ jobs:
           if [ ! -x "${SDKMANAGER}" ]; then
             SDKMANAGER="$(find "${SDK_ROOT}/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | sort -V | tail -n 1)"
           fi
+          test -x "${SDKMANAGER}"
           echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "${GITHUB_ENV}"
           echo "ANDROID_HOME=${SDK_ROOT}" >> "${GITHUB_ENV}"
-          yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null || true
-          "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "platforms;android-36" "build-tools;36.0.0" "ndk;${NDK_VERSION}" "cmake;${CMAKE_VERSION}"
+          echo "ANDROID_NDK_HOME=${SDK_ROOT}/ndk/${NDK_VERSION}" >> "${GITHUB_ENV}"
+          echo "$(dirname "${SDKMANAGER}")" >> "${GITHUB_PATH}"
+          yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null 2>&1 || true
+          "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "platforms;android-${COMPILE_SDK_VERSION}" "build-tools;${BUILD_TOOLS_VERSION}" "ndk;${NDK_VERSION}" "cmake;${CMAKE_VERSION}"
 
-      - name: Verify FFmpeg libraries and run unit tests + instrumentation build
+      - name: Ensure FFmpeg libraries exist for all 4 ABIs
         run: |
           set -euo pipefail
-          chmod +x gradlew scripts/build-ffmpeg-android.sh
-          ./scripts/build-ffmpeg-android.sh --verify
-          ./gradlew testDebugUnitTest compileDebugAndroidTestKotlin -PforceNativeBuild=true --no-daemon
+          chmod +x scripts/build-ffmpeg-android.sh
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            if [ ! -s ".build/ffmpeg/${abi}/lib/libavformat.a" ]; then
+              echo "Cache miss for ${abi}; building static FFmpeg ${FFMPEG_VERSION}..."
+              ./scripts/build-ffmpeg-android.sh --abi "${abi}" --jobs "$(nproc)"
+            fi
+          done
+          ./scripts/build-ffmpeg-android.sh --verify-libs
+
+      - name: Ensure debug signing keystore exists
+        run: |
+          set -euo pipefail
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair -noprompt \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+
+      - name: Run unit tests & compile instrumentation tests
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin -PforceNativeBuild=true --no-daemon
           mkdir -p dist-artifacts
           (cd app/build/test-results && zip -r ../../../dist-artifacts/psxavenc-android-test-results.zip .)
 
@@ -237,6 +363,7 @@ jobs:
     name: Android Emulator Instrumentation Tests (API 28 x86_64)
     needs: ffmpeg-build
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -247,31 +374,49 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Set up Gradle caching
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Restore cached FFmpeg static libraries (arm64-v8a)
+        id: ff_arm64
         uses: actions/cache/restore@v4
         with:
           path: .build/ffmpeg/arm64-v8a
           key: ffmpeg-abi-${{ env.FFMPEG_VERSION }}-ndk${{ env.NDK_VERSION }}-api${{ env.ANDROID_API_LEVEL }}-arm64-v8a-${{ hashFiles('tools/ffmpeg.lock', 'scripts/build-ffmpeg-android.sh') }}
 
       - name: Restore cached FFmpeg static libraries (armeabi-v7a)
+        id: ff_arm32
         uses: actions/cache/restore@v4
         with:
           path: .build/ffmpeg/armeabi-v7a
           key: ffmpeg-abi-${{ env.FFMPEG_VERSION }}-ndk${{ env.NDK_VERSION }}-api${{ env.ANDROID_API_LEVEL }}-armeabi-v7a-${{ hashFiles('tools/ffmpeg.lock', 'scripts/build-ffmpeg-android.sh') }}
 
       - name: Restore cached FFmpeg static libraries (x86)
+        id: ff_x86
         uses: actions/cache/restore@v4
         with:
           path: .build/ffmpeg/x86
           key: ffmpeg-abi-${{ env.FFMPEG_VERSION }}-ndk${{ env.NDK_VERSION }}-api${{ env.ANDROID_API_LEVEL }}-x86-${{ hashFiles('tools/ffmpeg.lock', 'scripts/build-ffmpeg-android.sh') }}
 
       - name: Restore cached FFmpeg static libraries (x86_64)
+        id: ff_x86_64
         uses: actions/cache/restore@v4
         with:
           path: .build/ffmpeg/x86_64
           key: ffmpeg-abi-${{ env.FFMPEG_VERSION }}-ndk${{ env.NDK_VERSION }}-api${{ env.ANDROID_API_LEVEL }}-x86_64-${{ hashFiles('tools/ffmpeg.lock', 'scripts/build-ffmpeg-android.sh') }}
 
-      - name: Set up Android SDK & NDK
+      - name: Restore FFmpeg tarball if any ABI cache missed
+        if: >-
+          steps.ff_arm64.outputs.cache-hit != 'true' ||
+          steps.ff_arm32.outputs.cache-hit != 'true' ||
+          steps.ff_x86.outputs.cache-hit != 'true' ||
+          steps.ff_x86_64.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: .build/ffmpeg/downloads
+          key: ffmpeg-dl-${{ env.FFMPEG_VERSION }}-${{ hashFiles('tools/ffmpeg.lock') }}
+
+      - name: Set up Android SDK, NDK ${{ env.NDK_VERSION }} & CMake ${{ env.CMAKE_VERSION }}
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
@@ -279,15 +424,50 @@ jobs:
           if [ ! -x "${SDKMANAGER}" ]; then
             SDKMANAGER="$(find "${SDK_ROOT}/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | sort -V | tail -n 1)"
           fi
+          test -x "${SDKMANAGER}"
           echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "${GITHUB_ENV}"
           echo "ANDROID_HOME=${SDK_ROOT}" >> "${GITHUB_ENV}"
-          yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null || true
-          "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "platforms;android-36" "build-tools;36.0.0" "ndk;${NDK_VERSION}" "cmake;${CMAKE_VERSION}"
+          echo "ANDROID_NDK_HOME=${SDK_ROOT}/ndk/${NDK_VERSION}" >> "${GITHUB_ENV}"
+          echo "$(dirname "${SDKMANAGER}")" >> "${GITHUB_PATH}"
+          yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null 2>&1 || true
+          "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "platform-tools" "platforms;android-${COMPILE_SDK_VERSION}" "build-tools;${BUILD_TOOLS_VERSION}" "ndk;${NDK_VERSION}" "cmake;${CMAKE_VERSION}"
 
-      - name: Verify FFmpeg libraries
+      - name: Ensure FFmpeg libraries exist for all 4 ABIs
         run: |
+          set -euo pipefail
           chmod +x scripts/build-ffmpeg-android.sh
-          ./scripts/build-ffmpeg-android.sh --verify
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            if [ ! -s ".build/ffmpeg/${abi}/lib/libavformat.a" ]; then
+              echo "Cache miss for ${abi}; building static FFmpeg ${FFMPEG_VERSION}..."
+              ./scripts/build-ffmpeg-android.sh --abi "${abi}" --jobs "$(nproc)"
+            fi
+          done
+          ./scripts/build-ffmpeg-android.sh --verify-libs
+
+      - name: Ensure debug signing keystore exists
+        run: |
+          set -euo pipefail
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair -noprompt \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+
+      - name: Enable KVM group permissions
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+            sudo udevadm control --reload-rules || true
+            sudo udevadm trigger --name-match=kvm || true
+          fi
 
       - name: Run connectedDebugAndroidTest on Android Emulator
         uses: reactivecircus/android-emulator-runner@v2
@@ -295,8 +475,12 @@ jobs:
           api-level: 28
           target: default
           arch: x86_64
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: ./gradlew connectedDebugAndroidTest -PforceNativeBuild=true --no-daemon
+          disable-animations: true
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save
+          script: |
+            chmod +x gradlew
+            ./gradlew :app:connectedDebugAndroidTest -PforceNativeBuild=true --no-daemon
 
       - name: Upload instrumentation reports
         if: always()
@@ -309,6 +493,7 @@ jobs:
   host-sanitizers:
     name: Host CLI, Ported Core & Sanitizer Verification (ASan+UBSan+LSan)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -316,17 +501,19 @@ jobs:
       - name: Install host build tools & FFmpeg headers
         run: |
           sudo apt-get update
-          sudo apt-get install -y meson ninja-build pkg-config \
+          sudo apt-get install -y gcc libc6-dev pkg-config python3 \
             libavformat-dev libavcodec-dev libavutil-dev libswresample-dev libswscale-dev ffmpeg
 
       - name: Run fixture suite (ASan+UBSan+LSan) and host verifier
         run: |
+          sudo sysctl -w vm.mmap_rnd_bits=28 || true
           chmod +x tests/ps1-emulator/*.sh
           ./tests/ps1-emulator/generate-fixtures.sh
 
   ps1-emulator-test:
-    name: PS1 Emulator Playback Test (Mednafen + PCSX-Redux + OpenBIOS)
+    name: PS1 Emulator Playback Test (Mednafen + OpenBIOS)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -334,7 +521,7 @@ jobs:
       - name: Install PS1 emulator, MIPS cross-compiler, FFmpeg & Xvfb dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y mednafen xvfb mesa-utils libgl1-mesa-dri ffmpeg \
+          sudo apt-get install -y gcc libc6-dev mednafen xvfb mesa-utils libgl1-mesa-dri ffmpeg \
             gcc-mipsel-linux-gnu make python3 curl unzip pkg-config zip \
             libavformat-dev libavcodec-dev libavutil-dev libswresample-dev libswscale-dev
 
@@ -344,7 +531,9 @@ jobs:
           ./tests/ps1-emulator/emulator-setup.sh
 
       - name: Generate and validate PSX fixtures + converter roundtrips
-        run: ./tests/ps1-emulator/generate-fixtures.sh
+        run: |
+          sudo sysctl -w vm.mmap_rnd_bits=28 || true
+          ./tests/ps1-emulator/generate-fixtures.sh
 
       - name: Boot Mode 2 CUE/BIN disc and verify headless PS1 playback
         run: |
@@ -364,6 +553,7 @@ jobs:
     name: Build Debug & Release APKs (com.csj486.psxencoderandroidv1)
     needs: [ffmpeg-build, native-abi-build]
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     outputs:
       release_signing_mode: ${{ steps.signing.outputs.mode }}
     steps:
@@ -376,29 +566,47 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Set up Gradle caching
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Restore cached FFmpeg static libraries (arm64-v8a)
+        id: ff_arm64
         uses: actions/cache/restore@v4
         with:
           path: .build/ffmpeg/arm64-v8a
           key: ffmpeg-abi-${{ env.FFMPEG_VERSION }}-ndk${{ env.NDK_VERSION }}-api${{ env.ANDROID_API_LEVEL }}-arm64-v8a-${{ hashFiles('tools/ffmpeg.lock', 'scripts/build-ffmpeg-android.sh') }}
 
       - name: Restore cached FFmpeg static libraries (armeabi-v7a)
+        id: ff_arm32
         uses: actions/cache/restore@v4
         with:
           path: .build/ffmpeg/armeabi-v7a
           key: ffmpeg-abi-${{ env.FFMPEG_VERSION }}-ndk${{ env.NDK_VERSION }}-api${{ env.ANDROID_API_LEVEL }}-armeabi-v7a-${{ hashFiles('tools/ffmpeg.lock', 'scripts/build-ffmpeg-android.sh') }}
 
       - name: Restore cached FFmpeg static libraries (x86)
+        id: ff_x86
         uses: actions/cache/restore@v4
         with:
           path: .build/ffmpeg/x86
           key: ffmpeg-abi-${{ env.FFMPEG_VERSION }}-ndk${{ env.NDK_VERSION }}-api${{ env.ANDROID_API_LEVEL }}-x86-${{ hashFiles('tools/ffmpeg.lock', 'scripts/build-ffmpeg-android.sh') }}
 
       - name: Restore cached FFmpeg static libraries (x86_64)
+        id: ff_x86_64
         uses: actions/cache/restore@v4
         with:
           path: .build/ffmpeg/x86_64
           key: ffmpeg-abi-${{ env.FFMPEG_VERSION }}-ndk${{ env.NDK_VERSION }}-api${{ env.ANDROID_API_LEVEL }}-x86_64-${{ hashFiles('tools/ffmpeg.lock', 'scripts/build-ffmpeg-android.sh') }}
+
+      - name: Restore FFmpeg tarball if any ABI cache missed
+        if: >-
+          steps.ff_arm64.outputs.cache-hit != 'true' ||
+          steps.ff_arm32.outputs.cache-hit != 'true' ||
+          steps.ff_x86.outputs.cache-hit != 'true' ||
+          steps.ff_x86_64.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: .build/ffmpeg/downloads
+          key: ffmpeg-dl-${{ env.FFMPEG_VERSION }}-${{ hashFiles('tools/ffmpeg.lock') }}
 
       - name: Set up Android SDK, NDK ${{ env.NDK_VERSION }} & CMake ${{ env.CMAKE_VERSION }}
         run: |
@@ -408,15 +616,25 @@ jobs:
           if [ ! -x "${SDKMANAGER}" ]; then
             SDKMANAGER="$(find "${SDK_ROOT}/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | sort -V | tail -n 1)"
           fi
+          test -x "${SDKMANAGER}"
           echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "${GITHUB_ENV}"
           echo "ANDROID_HOME=${SDK_ROOT}" >> "${GITHUB_ENV}"
-          yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null || true
-          "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;${NDK_VERSION}" "cmake;${CMAKE_VERSION}"
+          echo "ANDROID_NDK_HOME=${SDK_ROOT}/ndk/${NDK_VERSION}" >> "${GITHUB_ENV}"
+          echo "$(dirname "${SDKMANAGER}")" >> "${GITHUB_PATH}"
+          yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null 2>&1 || true
+          "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "platform-tools" "platforms;android-${COMPILE_SDK_VERSION}" "build-tools;${BUILD_TOOLS_VERSION}" "ndk;${NDK_VERSION}" "cmake;${CMAKE_VERSION}"
 
-      - name: Verify FFmpeg libraries for all 4 ABIs
+      - name: Ensure FFmpeg libraries exist for all 4 ABIs
         run: |
+          set -euo pipefail
           chmod +x scripts/build-ffmpeg-android.sh
-          ./scripts/build-ffmpeg-android.sh --verify
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            if [ ! -s ".build/ffmpeg/${abi}/lib/libavformat.a" ]; then
+              echo "Cache miss for ${abi}; building static FFmpeg ${FFMPEG_VERSION}..."
+              ./scripts/build-ffmpeg-android.sh --abi "${abi}" --jobs "$(nproc)"
+            fi
+          done
+          ./scripts/build-ffmpeg-android.sh --verify-libs
 
       - name: Prepare debug and release signing keystores
         id: signing
@@ -427,13 +645,17 @@ jobs:
         run: |
           set -euo pipefail
           if [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair -noprompt \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
           fi
           if [ -n "${KEYSTORE_BASE64}" ] && [ -n "${SECRET_STORE_PASSWORD}" ] && [ -n "${SECRET_KEY_PASSWORD}" ]; then
             printf '%s' "${KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/upload-key.jks"
@@ -444,7 +666,7 @@ jobs:
           else
             TEMP_PASS="ci-$(openssl rand -hex 12)"
             echo "::add-mask::${TEMP_PASS}"
-            keytool -genkeypair -v \
+            keytool -genkeypair -noprompt \
               -keystore "${RUNNER_TEMP}/ci-upload-key.jks" \
               -storepass "${TEMP_PASS}" \
               -alias upload \
@@ -465,9 +687,12 @@ jobs:
           ./tools/check-elf-alignment.sh \
             app/build/intermediates/stripped_native_libs/debug \
             app/build/intermediates/stripped_native_libs/release
-          AAPT2="${ANDROID_SDK_ROOT}/build-tools/36.0.0/aapt2"
-          "${AAPT2}" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -q "name='com.csj486.psxencoderandroidv1'"
-          "${AAPT2}" dump badging app/build/outputs/apk/release/app-release.apk | grep -q "name='com.csj486.psxencoderandroidv1'"
+          AAPT2="${ANDROID_SDK_ROOT}/build-tools/${BUILD_TOOLS_VERSION}/aapt2"
+          if [ ! -x "${AAPT2}" ]; then
+            AAPT2="$(find "${ANDROID_SDK_ROOT}/build-tools" -type f -name aapt2 | sort -V | tail -n 1)"
+          fi
+          "${AAPT2}" dump badging app/build/outputs/apk/debug/app-debug.apk | grep "name='com.csj486.psxencoderandroidv1'" >/dev/null
+          "${AAPT2}" dump badging app/build/outputs/apk/release/app-release.apk | grep "name='com.csj486.psxencoderandroidv1'" >/dev/null
           mkdir -p out-apk
           cp app/build/outputs/apk/debug/app-debug.apk out-apk/psxavenc-android-debug.apk
           cp app/build/outputs/apk/release/app-release.apk out-apk/psxavenc-android-release.apk
@@ -483,9 +708,14 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    if: github.event_name != 'pull_request'
+    if: >-
+      github.event_name != 'pull_request' &&
+      (startsWith(github.ref, 'refs/tags/') ||
+       github.event_name == 'workflow_dispatch' ||
+       github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
     needs: [apk-build, native-abi-build, android-unit-tests, host-sanitizers, ps1-emulator-test]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
@@ -496,12 +726,17 @@ jobs:
 
       - name: Collect release files
         run: |
+          set -euo pipefail
           mkdir -p release-files
           cp release-artifacts/psxavenc-android-apks/psxavenc-android-debug.apk release-files/
           cp release-artifacts/psxavenc-android-apks/psxavenc-android-release.apk release-files/
           cp release-artifacts/psxavenc-android-native-libraries/psxavenc-android-native-libraries.zip release-files/
-          cp release-artifacts/psxavenc-android-test-results/psxavenc-android-test-results.zip release-files/ || true
-          cp release-artifacts/psxavenc-ps1-emulator-results/psxavenc-ps1-emulator-results.zip release-files/ || true
+          if [ -f release-artifacts/psxavenc-android-test-results/psxavenc-android-test-results.zip ]; then
+            cp release-artifacts/psxavenc-android-test-results/psxavenc-android-test-results.zip release-files/
+          fi
+          if [ -f release-artifacts/psxavenc-ps1-emulator-results/psxavenc-ps1-emulator-results.zip ]; then
+            cp release-artifacts/psxavenc-ps1-emulator-results/psxavenc-ps1-emulator-results.zip release-files/
+          fi
           ls -lh release-files/
 
       - name: Determine release tag
@@ -522,7 +757,8 @@ jobs:
             Automated build from commit `${{ github.sha }}` (run #${{ github.run_number }}).
             Application ID: `com.csj486.psxencoderandroidv1`
             Release signing mode: `${{ needs.apk-build.outputs.release_signing_mode }}`
-          make_latest: "true"
+          make_latest: ${{ startsWith(github.ref, 'refs/tags/v') && 'true' || 'false' }}
+          fail_on_unmatched_files: false
           files: |
             release-files/psxavenc-android-debug.apk
             release-files/psxavenc-android-release.apk

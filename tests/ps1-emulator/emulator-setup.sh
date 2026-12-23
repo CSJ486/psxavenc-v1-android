@@ -86,24 +86,28 @@ print(url)
     DL_URL="https://distrib.app/api/v1/artifacts/pcsx-redux/dev-linux-x64/latest"
   fi
   echo "Downloading ${DL_URL} ..."
-  curl -fsSL "${DL_URL}" -o "${TMP_WORK}/pcsx-redux.zip"
-  unzip -q -o "${TMP_WORK}/pcsx-redux.zip" -d "${TMP_WORK}"
-  APPIMAGE="$(find "${TMP_WORK}" -maxdepth 2 -name '*PCSX-Redux*.AppImage' | head -n 1)"
-  if [ -z "${APPIMAGE}" ]; then
-    echo "ERROR: PCSX-Redux AppImage not found inside downloaded archive" >&2
-    exit 1
-  fi
-  chmod +x "${APPIMAGE}"
-  (cd "${TMP_WORK}" && "${APPIMAGE}" --appimage-extract >/dev/null 2>&1)
-  EXTRACTED_OPENBIOS="$(find "${TMP_WORK}/squashfs-root" -name 'openbios.bin' | head -n 1)"
-  if [ -z "${EXTRACTED_OPENBIOS}" ]; then
-    echo "ERROR: openbios.bin not found inside PCSX-Redux AppImage" >&2
-    exit 1
-  fi
-  cp "${EXTRACTED_OPENBIOS}" "${OPENBIOS_PATH}"
-  if [ "${GLIBC_OK}" -eq 1 ]; then
-    rm -rf "${PCSX_APPDIR}"
-    mv "${TMP_WORK}/squashfs-root" "${PCSX_APPDIR}"
+  if curl -fsSL --retry 3 --connect-timeout 20 "${DL_URL}" -o "${TMP_WORK}/pcsx-redux.zip" && \
+     unzip -q -o "${TMP_WORK}/pcsx-redux.zip" -d "${TMP_WORK}"; then
+    APPIMAGE="$(find "${TMP_WORK}" -maxdepth 2 -name '*PCSX-Redux*.AppImage' | head -n 1 || true)"
+    if [ -n "${APPIMAGE}" ]; then
+      chmod +x "${APPIMAGE}"
+      if (cd "${TMP_WORK}" && "${APPIMAGE}" --appimage-extract >/dev/null 2>&1); then
+        EXTRACTED_OPENBIOS="$(find "${TMP_WORK}/squashfs-root" -name 'openbios.bin' | head -n 1 || true)"
+        if [ -n "${EXTRACTED_OPENBIOS}" ]; then
+          cp "${EXTRACTED_OPENBIOS}" "${OPENBIOS_PATH}"
+        fi
+        if [ "${GLIBC_OK}" -eq 1 ] && [ -x "${TMP_WORK}/squashfs-root/AppRun" ]; then
+          rm -rf "${PCSX_APPDIR}"
+          mv "${TMP_WORK}/squashfs-root" "${PCSX_APPDIR}"
+        fi
+      else
+        echo "WARN: Failed to extract PCSX-Redux AppImage." >&2
+      fi
+    else
+      echo "WARN: PCSX-Redux AppImage not found inside downloaded archive." >&2
+    fi
+  else
+    echo "WARN: Could not download optional PCSX-Redux package from ${DL_URL}." >&2
   fi
 fi
 

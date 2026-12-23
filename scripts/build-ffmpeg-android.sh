@@ -26,6 +26,8 @@ TARGET_ABIS=()
 DO_ALL=0
 DO_CLEAN=0
 DO_VERIFY=0
+DO_VERIFY_LIBS=0
+DO_DOWNLOAD_ONLY=0
 JOBS=""
 
 usage() {
@@ -40,7 +42,9 @@ Options:
   --abi ABI         Build a single ABI (armeabi-v7a | arm64-v8a | x86 | x86_64)
   --version VER     Expected FFmpeg version (must match tools/ffmpeg.lock, e.g. 8.0.1)
   --clean           Remove extracted source, intermediate work dirs, and ABI outputs
+  --download-only   Download and verify the pinned source archive without building
   --verify          Verify downloaded archive SHA-256/GPG and validate built ABI libraries
+  --verify-libs     Validate built ABI headers, static libraries, and ELF arch (offline)
   --jobs N          Parallel make jobs (default: nproc)
   --help            Show this help message and exit
 
@@ -91,8 +95,16 @@ while [ "$#" -gt 0 ]; do
             DO_CLEAN=1
             shift
             ;;
+        --download-only)
+            DO_DOWNLOAD_ONLY=1
+            shift
+            ;;
         --verify)
             DO_VERIFY=1
+            shift
+            ;;
+        --verify-libs)
+            DO_VERIFY_LIBS=1
             shift
             ;;
         --jobs)
@@ -125,17 +137,36 @@ if [ "${DO_ALL}" -eq 1 ] && [ "${#TARGET_ABIS[@]}" -gt 0 ]; then
     exit 2
 fi
 
-if [ "${DO_ALL}" -eq 1 ]; then
+if [ "${DO_DOWNLOAD_ONLY}" -eq 1 ]; then
+    :
+elif [ "${DO_ALL}" -eq 1 ]; then
     TARGET_ABIS=("${SUPPORTED_ABIS[@]}")
-elif [ "${#TARGET_ABIS[@]}" -eq 0 ] && [ "${DO_VERIFY}" -eq 1 -o "${DO_CLEAN}" -eq 1 ]; then
+elif [ "${#TARGET_ABIS[@]}" -eq 0 ] && { [ "${DO_VERIFY}" -eq 1 ] || [ "${DO_VERIFY_LIBS}" -eq 1 ] || [ "${DO_CLEAN}" -eq 1 ]; }; then
     TARGET_ABIS=("${SUPPORTED_ABIS[@]}")
 elif [ "${#TARGET_ABIS[@]}" -eq 0 ]; then
-    echo "ERROR: Specify --all, --abi <ABI>, --verify, or --clean." >&2
+    echo "ERROR: Specify --all, --abi <ABI>, --download-only, --verify, --verify-libs, or --clean." >&2
     usage >&2
     exit 2
 fi
 
+detect_download_tools() {
+    for req in sha256sum; do
+        if ! command -v "${req}" >/dev/null 2>&1; then
+            echo "ERROR: Required dependency '${req}' is missing." >&2
+            exit 1
+        fi
+    done
+    if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
+        echo "ERROR: Neither curl nor wget is available to download FFmpeg ${FFMPEG_VERSION}." >&2
+        exit 1
+    fi
+}
+
 detect_tools_and_sdk() {
+    local require_build_tools="${1:-1}"
+    BIN_DIR=""
+    SYSROOT=""
+
     SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
     if [ -z "${SDK_ROOT}" ]; then
         for candidate in /opt/android/sdk /usr/local/lib/android/sdk "${HOME:-/root}/Android/Sdk"; do
@@ -145,73 +176,82 @@ detect_tools_and_sdk() {
             fi
         done
     fi
-    if [ -z "${SDK_ROOT}" ] || [ ! -d "${SDK_ROOT}" ]; then
-        echo "ERROR: Android SDK not found. Set ANDROID_SDK_ROOT or ANDROID_HOME." >&2
-        exit 1
-    fi
 
     NDK_ROOT="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
-    if [ -z "${NDK_ROOT}" ] && [ -d "${SDK_ROOT}/ndk/${FFMPEG_NDK_VERSION}" ]; then
+    if [ -z "${NDK_ROOT}" ] && [ -n "${SDK_ROOT}" ] && [ -d "${SDK_ROOT}/ndk/${FFMPEG_NDK_VERSION}" ]; then
         NDK_ROOT="${SDK_ROOT}/ndk/${FFMPEG_NDK_VERSION}"
     fi
-    if [ -z "${NDK_ROOT}" ] && [ -d "${SDK_ROOT}/ndk" ]; then
+    if [ -z "${NDK_ROOT}" ] && [ -n "${SDK_ROOT}" ] && [ -d "${SDK_ROOT}/ndk" ]; then
         NDK_ROOT="$(find "${SDK_ROOT}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1 || true)"
     fi
-    if [ -z "${NDK_ROOT}" ] || [ ! -d "${NDK_ROOT}" ]; then
-        echo "ERROR: Android NDK not found. Set ANDROID_NDK_HOME or ANDROID_NDK_ROOT." >&2
-        exit 1
-    fi
 
-    CMAKE_BIN="$(command -v cmake || true)"
-    if [ -z "${CMAKE_BIN}" ] && [ -d "${SDK_ROOT}/cmake" ]; then
-        CMAKE_BIN="$(find "${SDK_ROOT}/cmake" -maxdepth 3 -type f -name cmake 2>/dev/null | sort -V | tail -n 1 || true)"
-    fi
-    if [ -z "${CMAKE_BIN}" ] || [ ! -x "${CMAKE_BIN}" ]; then
-        echo "ERROR: CMake not found in PATH or ${SDK_ROOT}/cmake." >&2
-        exit 1
+    if [ "${require_build_tools}" -eq 1 ]; then
+        if [ -z "${SDK_ROOT}" ] || [ ! -d "${SDK_ROOT}" ]; then
+            echo "ERROR: Android SDK not found. Set ANDROID_SDK_ROOT or ANDROID_HOME." >&2
+            exit 1
+        fi
+        if [ -z "${NDK_ROOT}" ] || [ ! -d "${NDK_ROOT}" ]; then
+            echo "ERROR: Android NDK not found. Set ANDROID_NDK_HOME or ANDROID_NDK_ROOT." >&2
+            exit 1
+        fi
     fi
 
     HOST_TAG="linux-x86_64"
-    TOOLCHAIN="${NDK_ROOT}/toolchains/llvm/prebuilt/${HOST_TAG}"
-    BIN_DIR="${TOOLCHAIN}/bin"
-    SYSROOT="${TOOLCHAIN}/sysroot"
-    if [ ! -d "${BIN_DIR}" ] || [ ! -d "${SYSROOT}" ]; then
-        echo "ERROR: Android NDK LLVM toolchain not found at ${TOOLCHAIN}" >&2
-        exit 1
+    if [ -n "${NDK_ROOT}" ] && [ -d "${NDK_ROOT}/toolchains/llvm/prebuilt/${HOST_TAG}" ]; then
+        TOOLCHAIN="${NDK_ROOT}/toolchains/llvm/prebuilt/${HOST_TAG}"
+        BIN_DIR="${TOOLCHAIN}/bin"
+        SYSROOT="${TOOLCHAIN}/sysroot"
     fi
 
-    MAKE_BIN="$(command -v make || true)"
-    if [ -z "${MAKE_BIN}" ] && [ -x "${NDK_ROOT}/prebuilt/${HOST_TAG}/bin/make" ]; then
-        MAKE_BIN="${NDK_ROOT}/prebuilt/${HOST_TAG}/bin/make"
-    fi
-    if [ -z "${MAKE_BIN}" ] || [ ! -x "${MAKE_BIN}" ]; then
-        echo "ERROR: GNU make not found in PATH or ${NDK_ROOT}/prebuilt/${HOST_TAG}/bin." >&2
-        exit 1
-    fi
-
-    HOST_CC="$(command -v gcc || command -v cc || command -v clang || true)"
-    if [ -z "${HOST_CC}" ]; then
-        echo "ERROR: Host C compiler (gcc, cc, or clang) not found for FFmpeg configure tools." >&2
-        exit 1
-    fi
-
-    for req in sha256sum tar python3; do
-        if ! command -v "${req}" >/dev/null 2>&1; then
-            echo "ERROR: Required build dependency '${req}' is missing." >&2
+    if [ "${require_build_tools}" -eq 1 ]; then
+        if [ -z "${BIN_DIR}" ] || [ ! -d "${BIN_DIR}" ] || [ ! -d "${SYSROOT}" ]; then
+            echo "ERROR: Android NDK LLVM toolchain not found under ${NDK_ROOT}" >&2
             exit 1
         fi
-    done
-    if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
-        echo "ERROR: Neither curl nor wget is available to download FFmpeg ${FFMPEG_VERSION}." >&2
-        exit 1
-    fi
 
-    echo "Detected SDK:       ${SDK_ROOT}"
-    echo "Detected NDK:       ${NDK_ROOT}"
-    echo "Detected CMake:     ${CMAKE_BIN}"
-    echo "Detected LLVM bin:  ${BIN_DIR}"
-    echo "Detected make:      ${MAKE_BIN}"
-    echo "Detected host cc:   ${HOST_CC}"
+        CMAKE_BIN="$(command -v cmake || true)"
+        if [ -z "${CMAKE_BIN}" ] && [ -d "${SDK_ROOT}/cmake" ]; then
+            CMAKE_BIN="$(find "${SDK_ROOT}/cmake" -maxdepth 3 -type f -name cmake 2>/dev/null | sort -V | tail -n 1 || true)"
+        fi
+        if [ -z "${CMAKE_BIN}" ] || [ ! -x "${CMAKE_BIN}" ]; then
+            echo "ERROR: CMake not found in PATH or ${SDK_ROOT}/cmake." >&2
+            exit 1
+        fi
+
+        MAKE_BIN="$(command -v make || true)"
+        if [ -z "${MAKE_BIN}" ] && [ -x "${NDK_ROOT}/prebuilt/${HOST_TAG}/bin/make" ]; then
+            MAKE_BIN="${NDK_ROOT}/prebuilt/${HOST_TAG}/bin/make"
+        fi
+        if [ -z "${MAKE_BIN}" ] || [ ! -x "${MAKE_BIN}" ]; then
+            echo "ERROR: GNU make not found in PATH or ${NDK_ROOT}/prebuilt/${HOST_TAG}/bin." >&2
+            exit 1
+        fi
+
+        HOST_CC="$(command -v gcc || command -v cc || command -v clang || true)"
+        if [ -z "${HOST_CC}" ]; then
+            echo "ERROR: Host C compiler (gcc, cc, or clang) not found for FFmpeg configure tools." >&2
+            exit 1
+        fi
+
+        for req in tar python3; do
+            if ! command -v "${req}" >/dev/null 2>&1; then
+                echo "ERROR: Required build dependency '${req}' is missing." >&2
+                exit 1
+            fi
+        done
+        detect_download_tools
+
+        echo "Detected SDK:       ${SDK_ROOT}"
+        echo "Detected NDK:       ${NDK_ROOT}"
+        echo "Detected CMake:     ${CMAKE_BIN}"
+        echo "Detected LLVM bin:  ${BIN_DIR}"
+        echo "Detected make:      ${MAKE_BIN}"
+        echo "Detected host cc:   ${HOST_CC}"
+    else
+        echo "Detected SDK:       ${SDK_ROOT:-<none>}"
+        echo "Detected NDK:       ${NDK_ROOT:-<none>}"
+        echo "Detected LLVM bin:  ${BIN_DIR:-<none>}"
+    fi
 }
 
 download_file() {
@@ -264,8 +304,11 @@ ensure_archive_verified() {
         gpg_home="$(mktemp -d)"
         local gpg_key="${gpg_home}/ffmpeg-devel.asc"
         if download_file "${FFMPEG_GPG_URL}" "${gpg_key}" 2>/dev/null; then
-            if GNUPGHOME="${gpg_home}" gpg --batch --quiet --import "${gpg_key}" 2>/dev/null &&
-               GNUPGHOME="${gpg_home}" gpg --batch --status-fd 1 --verify "${asc_file}" "${archive}" 2>/dev/null | grep -q "VALIDSIG ${FFMPEG_GPG_FINGERPRINT}"; then
+            local gpg_status=""
+            if GNUPGHOME="${gpg_home}" gpg --batch --quiet --import "${gpg_key}" 2>/dev/null; then
+                gpg_status="$(GNUPGHOME="${gpg_home}" gpg --batch --status-fd 1 --verify "${asc_file}" "${archive}" 2>/dev/null || true)"
+            fi
+            if printf '%s\n' "${gpg_status}" | grep "VALIDSIG ${FFMPEG_GPG_FINGERPRINT}" >/dev/null; then
                 echo "PGP signature verified against key ${FFMPEG_GPG_FINGERPRINT}."
             else
                 echo "NOTE: GPG signature verification did not match online key; SHA-256 lock remains authoritative."
@@ -331,17 +374,24 @@ validate_abi_outputs() {
         fi
     done
 
-    local readelf_bin="${BIN_DIR}/llvm-readelf"
+    local readelf_bin=""
+    if [ -n "${BIN_DIR:-}" ] && [ -x "${BIN_DIR}/llvm-readelf" ]; then
+        readelf_bin="${BIN_DIR}/llvm-readelf"
+    elif command -v readelf >/dev/null 2>&1; then
+        readelf_bin="$(command -v readelf)"
+    elif command -v llvm-readelf >/dev/null 2>&1; then
+        readelf_bin="$(command -v llvm-readelf)"
+    fi
     for lib in "${REQUIRED_LIBS[@]}"; do
         local lib_path="${prefix}/lib/${lib}"
         if [ ! -s "${lib_path}" ]; then
             echo "ERROR: Missing or empty library ${lib_path} for ${abi}" >&2
             return 1
         fi
-        if [ -x "${readelf_bin}" ]; then
+        if [ -n "${readelf_bin}" ] && [ -x "${readelf_bin}" ]; then
             local mach_line
             mach_line="$("${readelf_bin}" -h "${lib_path}" 2>/dev/null | grep -m1 "Machine:" || true)"
-            if [ -n "${mach_line}" ] && ! echo "${mach_line}" | grep -Fq "${expected_mach}"; then
+            if [ -n "${mach_line}" ] && ! printf '%s\n' "${mach_line}" | grep -F "${expected_mach}" >/dev/null; then
                 echo "ERROR: Architecture mismatch in ${lib_path}: expected '${expected_mach}', got '${mach_line}'" >&2
                 return 1
             fi
@@ -492,23 +542,43 @@ clean_outputs() {
     rm -rf "${REPO_ROOT}/.ffmpeg-build" "${REPO_ROOT}/.ffmpeg-src" "${REPO_ROOT}/app/src/main/cpp/ffmpeg-android"
 }
 
-detect_tools_and_sdk
+if [ "${DO_DOWNLOAD_ONLY}" -eq 1 ]; then
+    detect_download_tools
+    ensure_archive_verified
+    echo "FFmpeg ${FFMPEG_VERSION} source archive ready under ${DOWNLOAD_DIR}"
+    exit 0
+fi
 
-if [ "${DO_CLEAN}" -eq 1 ]; then
+if [ "${DO_VERIFY_LIBS}" -eq 1 ]; then
+    detect_tools_and_sdk 0
+    for abi in "${TARGET_ABIS[@]}"; do
+        validate_abi_outputs "${abi}"
+    done
+    echo "FFmpeg ${FFMPEG_VERSION} static libraries verified for: ${TARGET_ABIS[*]}"
+    exit 0
+fi
+
+if [ "${DO_CLEAN}" -eq 1 ] && [ "${DO_ALL}" -eq 0 ] && [ "${DO_VERIFY}" -eq 0 ]; then
     clean_outputs
-    if [ "${DO_ALL}" -eq 0 ] && [ "${DO_VERIFY}" -eq 0 ] && [ "${#TARGET_ABIS[@]}" -eq "${#SUPPORTED_ABIS[@]}" ]; then
-        echo "Clean complete (cached tarball in ${DOWNLOAD_DIR} preserved)."
-        exit 0
-    fi
+    echo "Clean complete (cached tarball in ${DOWNLOAD_DIR} preserved)."
+    exit 0
 fi
 
 if [ "${DO_VERIFY}" -eq 1 ]; then
+    detect_download_tools
+    detect_tools_and_sdk 0
     ensure_archive_verified
     for abi in "${TARGET_ABIS[@]}"; do
         validate_abi_outputs "${abi}"
     done
     echo "FFmpeg ${FFMPEG_VERSION} source archive and libraries verified for: ${TARGET_ABIS[*]}"
     exit 0
+fi
+
+detect_tools_and_sdk 1
+
+if [ "${DO_CLEAN}" -eq 1 ]; then
+    clean_outputs
 fi
 
 ensure_archive_verified

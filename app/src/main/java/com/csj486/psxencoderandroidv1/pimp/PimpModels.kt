@@ -101,6 +101,7 @@ object PimpConstants {
     const val NAMES_MAX_EDITABLE_CHARS = 15
     const val INFO_DATA_SIZE_BYTES = 37632 // 16 * 2352 raw Mode 2 sectors
     const val SECTOR_SIZE_RAW = 2352
+    const val SECTOR_SIZE_STR_2336 = 2336
     const val SECTOR_SIZE_USER = 2048
     const val DEFAULT_DISC_DIR_NAME = "PiMP_Movie_Disc"
     const val DEFAULT_BIN_NAME = "movie.bin"
@@ -133,6 +134,7 @@ data class PimpValidationIssue(
 enum class PimpStrFormatKind(val label: String) {
     EMPTY("Empty / Unassigned"),
     STR_CD_2352("STRCD (2352B Mode 2 XA)"),
+    STR_2336("STR (2336B Mode 2 XA)"),
     STR_V_2048("STRV (2048B User Data)"),
     ZERO_LENGTH("Zero-length placeholder (0 B)"),
     UNKNOWN("Unknown / Invalid")
@@ -151,7 +153,9 @@ data class PimpStrProbe(
     val issues: List<PimpValidationIssue> = emptyList()
 ) {
     val isValidForDisc: Boolean
-        get() = kind == PimpStrFormatKind.STR_CD_2352 || kind == PimpStrFormatKind.STR_V_2048
+        get() = kind == PimpStrFormatKind.STR_CD_2352 ||
+            kind == PimpStrFormatKind.STR_2336 ||
+            kind == PimpStrFormatKind.STR_V_2048
 }
 
 data class PimpMovieSlot(

@@ -183,6 +183,64 @@ object PimpValidator {
             )
         }
 
+        // 2336-byte Mode 2 XA STR check (8-byte repeated subheader + payload + EDC/ECC, no 16B sync/header)
+        if (sample.size >= PimpConstants.SECTOR_SIZE_STR_2336 &&
+            totalSize % PimpConstants.SECTOR_SIZE_STR_2336 == 0L &&
+            sample[0] == sample[4] && sample[1] == sample[5] &&
+            sample[2] == sample[6] && sample[3] == sample[7]
+        ) {
+            val sectorCount = (totalSize / PimpConstants.SECTOR_SIZE_STR_2336).toInt()
+            val sampleSectors = sample.size / PimpConstants.SECTOR_SIZE_STR_2336
+            var width: Int? = null
+            var height: Int? = null
+            var bsVersion: Int? = null
+            var frameCount: Int? = null
+            var hasXaAudio = false
+            var foundVideoHeader = false
+
+            for (s in 0 until sampleSectors) {
+                val base = s * PimpConstants.SECTOR_SIZE_STR_2336
+                val submode = sample[base + 2].toInt() and 0xFF
+                if ((submode and 0x04) != 0) hasXaAudio = true
+                if ((submode and 0x20) == 0) {
+                    val userOff = base + 8
+                    if (userOff + 32 <= sample.size && readU16Le(sample, userOff) == STR_VIDEO_MAGIC_LE) {
+                        foundVideoHeader = true
+                        if (frameCount == null) frameCount = readU16Le(sample, userOff + 8)
+                        if (width == null) width = readU16Le(sample, userOff + 16)
+                        if (height == null) height = readU16Le(sample, userOff + 18)
+                        if (bsVersion == null && userOff + 40 <= sample.size &&
+                            sample[userOff + 38] == BS_MAGIC_BYTES[0] &&
+                            sample[userOff + 39] == BS_MAGIC_BYTES[1]
+                        ) {
+                            bsVersion = readU16Le(sample, userOff + 36)
+                        }
+                    }
+                }
+            }
+            if (foundVideoHeader || hasXaAudio) {
+                if (!foundVideoHeader) {
+                    issues += PimpValidationIssue(
+                        PimpValidationSeverity.WARNING,
+                        "STR_NO_VIDEO_HDR",
+                        "2336-byte Mode 2 stream detected, but no 0x0160 STR video header found in first 64 KB."
+                    )
+                }
+                return PimpStrProbe(
+                    kind = PimpStrFormatKind.STR_2336,
+                    fileSizeBytes = totalSize,
+                    sectorCount = sectorCount,
+                    bsVersion = bsVersion,
+                    width = width,
+                    height = height,
+                    frameCount = frameCount,
+                    hasXaAudio = hasXaAudio,
+                    sha256 = sha256,
+                    issues = issues
+                )
+            }
+        }
+
         // Plain 2048-byte STRV check
         if (sample.size >= 32 && readU16Le(sample, 0) == STR_VIDEO_MAGIC_LE) {
             val remainder = totalSize % PimpConstants.SECTOR_SIZE_USER
@@ -227,7 +285,7 @@ object PimpValidator {
         issues += PimpValidationIssue(
             PimpValidationSeverity.ERROR,
             "STR_UNRECOGNIZED",
-            "File is neither a valid 2352-byte Mode 2 STRCD stream nor a 2048-byte STRV video header (0x0160)."
+            "File is not a valid 2352-byte STRCD, 2336-byte Mode 2 STR, or 2048-byte STRV video header (0x0160)."
         )
         return PimpStrProbe(
             kind = PimpStrFormatKind.UNKNOWN,

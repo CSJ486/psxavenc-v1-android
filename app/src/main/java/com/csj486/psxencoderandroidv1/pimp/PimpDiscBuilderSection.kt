@@ -19,11 +19,13 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Games
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -380,6 +382,9 @@ fun PimpDiscSettingsAndBuildSection(
             }
 
             Spacer(modifier = Modifier.height(10.dp))
+            PimpBootReadinessChecklist(state = state)
+
+            Spacer(modifier = Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -423,36 +428,40 @@ fun PimpDiscSettingsAndBuildSection(
                     )
                 }
                 is PimpBuildStatus.Completed -> {
+                    val missingExe = bs.result.issues.any { it.code == "BOOT_MISSING_PSX_EXE" }
+                    val showWarning = !bs.result.success || missingExe
+                    val containerColor = if (showWarning) MaterialTheme.colorScheme.errorContainer
+                    else MaterialTheme.colorScheme.tertiaryContainer
+                    val contentColor = if (showWarning) MaterialTheme.colorScheme.onErrorContainer
+                    else MaterialTheme.colorScheme.onTertiaryContainer
                     Spacer(modifier = Modifier.height(10.dp))
                     Surface(
-                        color = if (bs.result.success) MaterialTheme.colorScheme.tertiaryContainer
-                        else MaterialTheme.colorScheme.errorContainer,
+                        color = containerColor,
                         shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(if (showWarning) "pimp_build_warning_banner" else "pimp_build_success_banner")
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    Icons.Default.CheckCircle,
-                                    contentDescription = null,
+                                    if (showWarning) Icons.Default.Warning else Icons.Default.CheckCircle,
+                                    contentDescription = if (showWarning) "Build warning" else "Build succeeded",
                                     modifier = Modifier.size(16.dp),
-                                    tint = if (bs.result.success) MaterialTheme.colorScheme.onTertiaryContainer
-                                    else MaterialTheme.colorScheme.onErrorContainer
+                                    tint = contentColor
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = bs.result.summary,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (bs.result.success) MaterialTheme.colorScheme.onTertiaryContainer
-                                    else MaterialTheme.colorScheme.onErrorContainer
+                                    color = contentColor
                                 )
                             }
                             Text(
                                 text = "Output: ${bs.result.outputDirPath}",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontFamily = FontFamily.Monospace,
-                                color = if (bs.result.success) MaterialTheme.colorScheme.onTertiaryContainer
-                                else MaterialTheme.colorScheme.onErrorContainer,
+                                color = contentColor,
                                 modifier = Modifier.padding(top = 4.dp)
                             )
                         }
@@ -508,6 +517,108 @@ fun PimpDiscSettingsAndBuildSection(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PimpBootReadinessChecklist(state: PimpUiState) {
+    val hasValidExe = state.exeInfo?.isValidPsxExe == true
+    val hasValidCnf = PimpValidator.validateSystemCnf(state.systemCnfText)
+        .none { it.severity == PimpValidationSeverity.ERROR }
+    val hasValidNames = state.namesIssues.none { it.severity == PimpValidationSeverity.ERROR }
+    val validStrCount = state.slots.count { it.isAssigned && it.probe?.isValidForDisc == true }
+    val hasInfoData = state.infoData?.isValid == true
+
+    Surface(
+        color = if (hasValidExe) MaterialTheme.colorScheme.surfaceVariant
+        else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(
+            1.dp,
+            if (hasValidExe) MaterialTheme.colorScheme.outlineVariant
+            else MaterialTheme.colorScheme.error.copy(alpha = 0.5f)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("pimp_boot_checklist")
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "Boot Readiness Checklist",
+                style = MaterialTheme.typography.titleSmall,
+                color = if (hasValidExe) MaterialTheme.colorScheme.onSurfaceVariant
+                else MaterialTheme.colorScheme.onErrorContainer
+            )
+            BootChecklistRow(
+                ready = hasValidExe,
+                isCritical = true,
+                text = if (hasValidExe) "PSX.EXE;1 ready (${state.exeInfo?.sourceFileName})"
+                else "PSX.EXE;1 missing — required to boot past PlayStation logo"
+            )
+            BootChecklistRow(
+                ready = hasValidCnf,
+                isCritical = true,
+                text = if (hasValidCnf) "system.cnf valid (BOOT = cdrom:\\PSX.EXE;1)"
+                else "system.cnf invalid"
+            )
+            BootChecklistRow(
+                ready = hasValidNames,
+                isCritical = false,
+                text = if (hasValidNames) "names.txt ready (2,048 B)"
+                else "names.txt has validation errors"
+            )
+            BootChecklistRow(
+                ready = validStrCount > 0,
+                isCritical = false,
+                text = if (validStrCount > 0) "$validStrCount valid STR movie slot(s) assigned"
+                else "No STR movie slots assigned yet (0.str–9.str)"
+            )
+            BootChecklistRow(
+                ready = hasInfoData,
+                isCritical = false,
+                isOptional = true,
+                text = if (hasInfoData) "${state.region.infoDataFileName} loaded (LBA 0..15)"
+                else "${state.region.infoDataFileName} not supplied (optional for OpenBIOS/HLE; required for real Sony BIOS logo)"
+            )
+        }
+    }
+}
+
+@Composable
+private fun BootChecklistRow(
+    ready: Boolean,
+    isCritical: Boolean,
+    isOptional: Boolean = false,
+    text: String
+) {
+    val icon = when {
+        ready -> Icons.Default.CheckCircle
+        isOptional -> Icons.Default.Info
+        else -> Icons.Default.Warning
+    }
+    val tint = when {
+        ready -> MaterialTheme.colorScheme.tertiary
+        isOptional -> MaterialTheme.colorScheme.onSurfaceVariant
+        isCritical -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.secondary
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            imageVector = icon,
+            contentDescription = if (ready) "Ready" else if (isOptional) "Optional" else "Attention required",
+            tint = tint,
+            modifier = Modifier.size(15.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (!ready && isCritical) MaterialTheme.colorScheme.onErrorContainer
+            else MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

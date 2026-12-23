@@ -365,9 +365,16 @@ class PimpViewModel(application: Application) : AndroidViewModel(application) {
                         standaloneValidation = finalResult.validation
                     )
                 }
-                appendLog(if (finalResult.success) "[ok] ${finalResult.summary}" else "[error] ${finalResult.summary}")
+                val missingExe = finalResult.issues.any { it.code == "BOOT_MISSING_PSX_EXE" }
+                appendLog(
+                    when {
+                        !finalResult.success -> "[error] ${finalResult.summary}"
+                        missingExe -> "[warn] ${finalResult.summary}"
+                        else -> "[ok] ${finalResult.summary}"
+                    }
+                )
                 if (exportedToSaf) {
-                    appendLog("[saf] Exported disc files to PiMP_Movie_Disc/ in selected folder.")
+                    appendLog("[saf] Exported disc files to PiMP_Movie_Disc/ in selected folder (replaced any previous files).")
                 }
             } catch (t: Throwable) {
                 val msg = t.message ?: "Unexpected disc authoring failure"
@@ -377,18 +384,52 @@ class PimpViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun findChildDocument(
+        cr: android.content.ContentResolver,
+        treeUri: Uri,
+        parentDocId: String,
+        displayName: String
+    ): Pair<Uri, String>? {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE
+        )
+        cr.query(childrenUri, projection, null, null, null)?.use { cursor ->
+            val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            while (cursor.moveToNext()) {
+                val name = if (nameIdx >= 0 && !cursor.isNull(nameIdx)) cursor.getString(nameIdx) else continue
+                if (name == displayName && idIdx >= 0 && !cursor.isNull(idIdx)) {
+                    val childId = cursor.getString(idIdx)
+                    val mime = if (mimeIdx >= 0 && !cursor.isNull(mimeIdx)) cursor.getString(mimeIdx) else ""
+                    val childUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
+                    return childUri to mime
+                }
+            }
+        }
+        return null
+    }
+
     private fun exportDiscDirectoryToSaf(treeUri: Uri, outDir: File, result: PimpDiscBuildResult): Boolean {
         val ctx = getApplication<Application>()
         return runCatching {
             val cr = ctx.contentResolver
             val parentId = DocumentsContract.getTreeDocumentId(treeUri)
             val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentId)
-            val subDirUri = DocumentsContract.createDocument(
+
+            val existingDir = findChildDocument(cr, treeUri, parentId, PimpConstants.DEFAULT_DISC_DIR_NAME)
+                ?.takeIf { (_, mime) -> mime == DocumentsContract.Document.MIME_TYPE_DIR }
+                ?.first
+            val subDirUri = existingDir ?: DocumentsContract.createDocument(
                 cr,
                 parentUri,
                 DocumentsContract.Document.MIME_TYPE_DIR,
                 PimpConstants.DEFAULT_DISC_DIR_NAME
             ) ?: parentUri
+            val subDirDocId = DocumentsContract.getDocumentId(subDirUri)
 
             val filesToCopy = listOfNotNull(
                 result.imageFilePath?.let { File(it) },
@@ -399,9 +440,33 @@ class PimpViewModel(application: Application) : AndroidViewModel(application) {
             ).filter { it.exists() }
 
             for (f in filesToCopy) {
-                val docUri = DocumentsContract.createDocument(cr, subDirUri, "application/octet-stream", f.name)
-                if (docUri != null) {
-                    SafFileHelper.copyTempFileToSaf(cr, f, docUri, { false }, { _, _ -> })
+                val mimeType = when (f.extension.lowercase()) {
+                    "cue", "txt", "cnf" -> "text/plain"
+                    else -> "application/octet-stream"
+                }
+                val existing = findChildDocument(cr, treeUri, subDirDocId, f.name)
+                    ?.takeIf { (_, mime) -> mime != DocumentsContract.Document.MIME_TYPE_DIR }
+                    ?.first
+                var targetUri: Uri? = null
+                if (existing != null) {
+                    val deleted = runCatching { DocumentsContract.deleteDocument(cr, existing) }.getOrDefault(false)
+                    if (!deleted) {
+                        // Fall back to truncating and overwriting the existing document in place
+                        cr.openFileDescriptor(existing, "wt")?.use { pfd ->
+                            java.io.FileInputStream(f).use { input ->
+                                java.io.FileOutputStream(pfd.fileDescriptor).use { output ->
+                                    input.copyTo(output, bufferSize = 256 * 1024)
+                                    output.flush()
+                                    pfd.fileDescriptor.sync()
+                                }
+                            }
+                        } ?: error("Could not overwrite existing SAF document: ${f.name}")
+                        continue
+                    }
+                }
+                targetUri = DocumentsContract.createDocument(cr, subDirUri, mimeType, f.name)
+                if (targetUri != null) {
+                    SafFileHelper.copyTempFileToSaf(cr, f, targetUri, { false }, { _, _ -> })
                 }
             }
             true

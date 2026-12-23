@@ -60,6 +60,7 @@ object PimpDiscAuthor {
         val file: File?,
         val inMemoryBytes: ByteArray?,
         val isRaw2352: Boolean,
+        val isStr2336: Boolean = false,
         val forceForm1ForSlot9: Boolean = false
     )
 
@@ -199,6 +200,27 @@ object PimpDiscAuthor {
         return sec
     }
 
+    private fun wrapStr2336Sector(lba: Int, sector2336: ByteArray): ByteArray {
+        val sec = ByteArray(PimpConstants.SECTOR_SIZE_RAW)
+        System.arraycopy(sector2336, 0, sec, 16, PimpConstants.SECTOR_SIZE_STR_2336)
+        return patchRawXaSector(lba, sec)
+    }
+
+    private fun formatIsoTimestamp(cal: Calendar): ByteArray {
+        val str = "%04d%02d%02d%02d%02d%02d00".format(
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH) + 1,
+            cal.get(Calendar.DAY_OF_MONTH),
+            cal.get(Calendar.HOUR_OF_DAY),
+            cal.get(Calendar.MINUTE),
+            cal.get(Calendar.SECOND)
+        )
+        return str.toByteArray(Charsets.US_ASCII) + byteArrayOf(0)
+    }
+
+    private fun zeroIsoTimestamp(): ByteArray =
+        "0000000000000000".toByteArray(Charsets.US_ASCII) + byteArrayOf(0)
+
     private fun buildDirRecord(
         nameBytes: ByteArray,
         lba: Int,
@@ -229,16 +251,18 @@ object PimpDiscAuthor {
         System.arraycopy(nameBytes, 0, rec, 33, nameBytes.size)
         if (isXaRecord) {
             val su = baseLen + pad
-            // CD-ROM XA System Use Extension (14 bytes)
+            // CD-ROM XA System Use Extension (14 bytes).
+            // Never set bit 14 (0x4000 = CD-DA audio) on data or STR video/XA files.
             val attrs = when {
-                isDir -> 0x8D55
-                isForm2OrMixed -> 0x5555 // Form 2/interleaved XA
-                else -> 0x0D55 // Form 1 data
+                isDir -> 0x8D55          // Directory | Form 1 | r-x
+                isForm2OrMixed -> 0x3D55 // Interleaved | Form 2 | Form 1 | r-x
+                else -> 0x0D55           // Form 1 data | r-x
             }
             rec[su + 4] = ((attrs ushr 8) and 0xFF).toByte()
             rec[su + 5] = (attrs and 0xFF).toByte()
             rec[su + 6] = 'X'.code.toByte()
             rec[su + 7] = 'A'.code.toByte()
+            rec[su + 8] = if (isForm2OrMixed) 0x01 else 0x00 // XA file number
         }
         return rec
     }
@@ -311,26 +335,28 @@ object PimpDiscAuthor {
             val f = slot.localCachePath?.let { File(it) }?.takeIf { it.exists() }
             if (f != null && f.length() > 0L) {
                 val probe = slot.probe ?: PimpValidator.probeStrFile(f, computeHash = false)
-                val raw = probe.kind == PimpStrFormatKind.STR_CD_2352
-                if (!isRawMode2 && raw) {
+                val raw2352 = probe.kind == PimpStrFormatKind.STR_CD_2352
+                val str2336 = probe.kind == PimpStrFormatKind.STR_2336
+                if (!isRawMode2 && (raw2352 || str2336)) {
                     issues += PimpValidationIssue(
                         PimpValidationSeverity.ERROR,
                         "ISO_REJECTS_RAW_XA",
-                        "Slot ${slot.slotIndex} (${slot.sourceFileName}) is raw 2352-byte Mode 2 XA STRCD. " +
+                        "Slot ${slot.slotIndex} (${slot.sourceFileName}) is a Mode 2 XA STR stream. " +
                             "Use BIN/CUE (MODE2/2352) to preserve XA audio/subheaders — never rename BIN to ISO."
                     )
                     return PimpDiscBuildResult(
                         false, outputDir.absolutePath, null, null, null,
                         namesOutFile.absolutePath, cnfOutFile.absolutePath, false,
                         options.imageFormat, 0, 0L, null,
-                        "Cannot write raw 2352-byte STRCD into a 2048-byte ISO 9660 image.", issues
+                        "Cannot write Mode 2 XA STR into a 2048-byte ISO 9660 image.", issues
                     )
                 }
                 entries += DiscEntrySpec(
                     isoName = "${slot.slotIndex}.STR;1",
                     file = f,
                     inMemoryBytes = null,
-                    isRaw2352 = raw,
+                    isRaw2352 = raw2352,
+                    isStr2336 = str2336,
                     forceForm1ForSlot9 = (slot.slotIndex == 9)
                 )
             } else if (options.includeEmptyPlaceholderSlots) {
@@ -354,32 +380,52 @@ object PimpDiscAuthor {
             val fileLen = spec.inMemoryBytes?.size?.toLong() ?: spec.file?.length() ?: 0L
             val nsec: Int
             val isoSize: Int
-            if (spec.isRaw2352) {
-                if (fileLen % PimpConstants.SECTOR_SIZE_RAW != 0L) {
-                    issues += PimpValidationIssue(
-                        PimpValidationSeverity.ERROR,
-                        "STR_BAD_SECTOR_SIZE",
-                        "${spec.isoName} size ($fileLen B) is not a multiple of 2,352 bytes."
-                    )
-                    return PimpDiscBuildResult(
-                        false, outputDir.absolutePath, null, null, null,
-                        namesOutFile.absolutePath, cnfOutFile.absolutePath, false,
-                        options.imageFormat, 0, 0L, null,
-                        "Invalid raw sector size in ${spec.isoName}.", issues
-                    )
+            when {
+                spec.isRaw2352 -> {
+                    if (fileLen % PimpConstants.SECTOR_SIZE_RAW != 0L) {
+                        issues += PimpValidationIssue(
+                            PimpValidationSeverity.ERROR,
+                            "STR_BAD_SECTOR_SIZE",
+                            "${spec.isoName} size ($fileLen B) is not a multiple of 2,352 bytes."
+                        )
+                        return PimpDiscBuildResult(
+                            false, outputDir.absolutePath, null, null, null,
+                            namesOutFile.absolutePath, cnfOutFile.absolutePath, false,
+                            options.imageFormat, 0, 0L, null,
+                            "Invalid raw sector size in ${spec.isoName}.", issues
+                        )
+                    }
+                    nsec = (fileLen / PimpConstants.SECTOR_SIZE_RAW).toInt()
+                    isoSize = nsec * PimpConstants.SECTOR_SIZE_USER
                 }
-                nsec = (fileLen / PimpConstants.SECTOR_SIZE_RAW).toInt()
-                isoSize = nsec * PimpConstants.SECTOR_SIZE_USER
-            } else {
-                nsec = maxOf(1, ((fileLen + PimpConstants.SECTOR_SIZE_USER - 1) / PimpConstants.SECTOR_SIZE_USER).toInt())
-                isoSize = fileLen.toInt()
+                spec.isStr2336 -> {
+                    if (fileLen % PimpConstants.SECTOR_SIZE_STR_2336 != 0L) {
+                        issues += PimpValidationIssue(
+                            PimpValidationSeverity.ERROR,
+                            "STR_BAD_SECTOR_SIZE",
+                            "${spec.isoName} size ($fileLen B) is not a multiple of 2,336 bytes."
+                        )
+                        return PimpDiscBuildResult(
+                            false, outputDir.absolutePath, null, null, null,
+                            namesOutFile.absolutePath, cnfOutFile.absolutePath, false,
+                            options.imageFormat, 0, 0L, null,
+                            "Invalid 2336-byte STR sector size in ${spec.isoName}.", issues
+                        )
+                    }
+                    nsec = (fileLen / PimpConstants.SECTOR_SIZE_STR_2336).toInt()
+                    isoSize = nsec * PimpConstants.SECTOR_SIZE_USER
+                }
+                else -> {
+                    nsec = maxOf(1, ((fileLen + PimpConstants.SECTOR_SIZE_USER - 1) / PimpConstants.SECTOR_SIZE_USER).toInt())
+                    isoSize = fileLen.toInt()
+                }
             }
             laidOut += LaidOutEntry(
                 spec = spec,
                 startLba = curLba,
                 sectorCount = nsec,
                 isoSizeBytes = isoSize,
-                isXaStream = spec.isRaw2352 && !spec.forceForm1ForSlot9
+                isXaStream = (spec.isRaw2352 || spec.isStr2336) && !spec.forceForm1ForSlot9
             )
             curLba += nsec
         }
@@ -451,6 +497,13 @@ object PimpDiscAuthor {
         padAscii("NONE", 128).copyInto(pvd, 318)
         padAscii(options.dataPreparer.ifBlank { PimpConstants.DEFAULT_DATA_PREPARER }, 128).copyInto(pvd, 446)
         padAscii(PimpConstants.DEFAULT_APPLICATION_ID, 128).copyInto(pvd, 574)
+        val nowUtc = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+        val pvdTs = formatIsoTimestamp(nowUtc)
+        val zeroTs = zeroIsoTimestamp()
+        pvdTs.copyInto(pvd, 813)
+        pvdTs.copyInto(pvd, 830)
+        zeroTs.copyInto(pvd, 847)
+        zeroTs.copyInto(pvd, 864)
         pvd[881] = 1
         if (isRawMode2) {
             "CD-XA001".toByteArray(Charsets.US_ASCII).copyInto(pvd, 1024)
@@ -483,12 +536,12 @@ object PimpDiscAuthor {
                         lba < 16 && infoBytes != null -> {
                             infoBytes.copyOfRange(lba * PimpConstants.SECTOR_SIZE_RAW, (lba + 1) * PimpConstants.SECTOR_SIZE_RAW)
                         }
-                        lba == 16 -> makeForm1Sector(lba, pvd)
-                        lba == 17 -> makeForm1Sector(lba, vdt)
-                        lba == 19 -> makeForm1Sector(lba, lPath)
-                        lba == 21 -> makeForm1Sector(lba, mPath)
-                        lba == 23 -> makeForm1Sector(lba, rootDirBuf)
-                        else -> makeForm1Sector(lba, zero2048)
+                        lba == 16 -> makeForm1Sector(lba, pvd, submode = 0x09)
+                        lba == 17 -> makeForm1Sector(lba, vdt, submode = 0x89)
+                        lba == 19 -> makeForm1Sector(lba, lPath, submode = 0x89)
+                        lba == 21 -> makeForm1Sector(lba, mPath, submode = 0x89)
+                        lba == 23 -> makeForm1Sector(lba, rootDirBuf, submode = 0x89)
+                        else -> makeForm1Sector(lba, zero2048, submode = 0x08)
                     }
                     out.write(sector)
                 } else {
@@ -507,6 +560,7 @@ object PimpDiscAuthor {
             // File extents
             var writtenSectors = 24
             val rawBuf = ByteArray(PimpConstants.SECTOR_SIZE_RAW)
+            val str2336Buf = ByteArray(PimpConstants.SECTOR_SIZE_STR_2336)
             val userBuf = ByteArray(PimpConstants.SECTOR_SIZE_USER)
 
             for (item in laidOut) {
@@ -521,7 +575,8 @@ object PimpDiscAuthor {
                             System.arraycopy(data, srcOff, userBuf, 0, copyLen)
                         }
                         if (isRawMode2) {
-                            out.write(makeForm1Sector(item.startLba + i, userBuf))
+                            val sub = if (i == item.sectorCount - 1) 0x89 else 0x08
+                            out.write(makeForm1Sector(item.startLba + i, userBuf, submode = sub))
                         } else {
                             out.write(userBuf)
                         }
@@ -530,19 +585,27 @@ object PimpDiscAuthor {
                     FileInputStream(spec.file).use { input ->
                         for (i in 0 until item.sectorCount) {
                             val lba = item.startLba + i
-                            if (spec.isRaw2352) {
-                                readFully(input, rawBuf)
-                                out.write(patchRawXaSector(lba, rawBuf))
-                            } else {
-                                userBuf.fill(0)
-                                val r = readUpTo(input, userBuf)
-                                if (r < 0 && i > 0) {
-                                    // padded trailing sector
+                            when {
+                                spec.isRaw2352 -> {
+                                    readFully(input, rawBuf)
+                                    out.write(patchRawXaSector(lba, rawBuf))
                                 }
-                                if (isRawMode2) {
-                                    out.write(makeForm1Sector(lba, userBuf))
-                                } else {
-                                    out.write(userBuf)
+                                spec.isStr2336 -> {
+                                    readFully(input, str2336Buf)
+                                    out.write(wrapStr2336Sector(lba, str2336Buf))
+                                }
+                                else -> {
+                                    userBuf.fill(0)
+                                    val r = readUpTo(input, userBuf)
+                                    if (r < 0 && i > 0) {
+                                        // padded trailing sector
+                                    }
+                                    if (isRawMode2) {
+                                        val sub = if (i == item.sectorCount - 1) 0x89 else 0x08
+                                        out.write(makeForm1Sector(lba, userBuf, submode = sub))
+                                    } else {
+                                        out.write(userBuf)
+                                    }
                                 }
                             }
                         }
@@ -556,7 +619,8 @@ object PimpDiscAuthor {
             // Post-gap 150 sectors for MODE2/2352
             if (isRawMode2) {
                 for (i in 0 until postGapSectors) {
-                    out.write(makeForm1Sector(curLba + i, zero2048))
+                    val sub = if (i == postGapSectors - 1) 0x89 else 0x08
+                    out.write(makeForm1Sector(curLba + i, zero2048, submode = sub))
                 }
             }
             out.flush()
@@ -601,11 +665,12 @@ object PimpDiscAuthor {
         }
 
         onProgress("Done", 100)
+        val hasExeInImage = validation.filesFound.any { it.equals("PSX.EXE;1", ignoreCase = true) }
         val ok = validation.passed && issues.none { it.severity == PimpValidationSeverity.ERROR }
-        val summary = if (ok) {
-            "Built and validated ${imageFile.name} (${validation.totalSectors} sectors, ${imageFile.length()} B, ${options.imageFormat.displayName})."
-        } else {
-            "Build completed with validation errors (${issues.count { it.severity == PimpValidationSeverity.ERROR }} error(s))."
+        val summary = when {
+            !ok -> "Build completed with validation errors (${issues.count { it.severity == PimpValidationSeverity.ERROR }} error(s))."
+            !hasExeInImage -> "Built ${imageFile.name} (${validation.totalSectors} sectors) — NOT BOOTABLE: PSX.EXE is missing (emulator will stop at the PS1 logo)."
+            else -> "Built and validated ${imageFile.name} (${validation.totalSectors} sectors, ${imageFile.length()} B, ${options.imageFormat.displayName})."
         }
 
         return PimpDiscBuildResult(
@@ -781,6 +846,25 @@ object PimpDiscAuthor {
                     }
                     if (name != "." && name != "..") {
                         filesFound += name
+                        // Check CD-XA system use record doesn't illegally mark data/STR files as CD-DA (0x4000)
+                        if (format == PimpImageFormat.BIN_CUE_MODE2_2352) {
+                            val baseLen = 33 + nameLen
+                            val pad = if (baseLen % 2 != 0) 1 else 0
+                            val su = pos + baseLen + pad
+                            if (su + 14 <= pos + recLen &&
+                                rootSec[su + 6] == 'X'.code.toByte() &&
+                                rootSec[su + 7] == 'A'.code.toByte()
+                            ) {
+                                val attrs = ((rootSec[su + 4].toInt() and 0xFF) shl 8) or (rootSec[su + 5].toInt() and 0xFF)
+                                if ((attrs and 0x4000) != 0) {
+                                    issues += PimpValidationIssue(
+                                        PimpValidationSeverity.ERROR,
+                                        "XA_INVALID_CDDA_ATTR",
+                                        "Directory entry '$name' has CD-DA attribute bit (0x4000) set (attrs=0x${attrs.toString(16)})."
+                                    )
+                                }
+                            }
+                        }
                         if (name.equals("NAMES.TXT;1", ignoreCase = true) && fileSize != PimpConstants.NAMES_FILE_SIZE_BYTES) {
                             issues += PimpValidationIssue(
                                 PimpValidationSeverity.ERROR,
@@ -801,10 +885,33 @@ object PimpDiscAuthor {
                                     "IMG_BAD_PSX_EXE",
                                     "PSX.EXE;1 inside image does not start with 'PS-X EXE' header."
                                 )
+                            } else {
+                                val tSize = PimpValidator.readU32Le(exeHdr, 0x1C)
+                                if (fileSize - 2048L < tSize) {
+                                    issues += PimpValidationIssue(
+                                        PimpValidationSeverity.ERROR,
+                                        "IMG_TRUNCATED_PSX_EXE",
+                                        "PSX.EXE;1 inside image is truncated (extent ${fileSize}B < header t_size ${tSize}B + 2048B)."
+                                    )
+                                }
                             }
                         }
                     }
                     pos += recLen
+                }
+                if (filesFound.none { it.equals("SYSTEM.CNF;1", ignoreCase = true) }) {
+                    issues += PimpValidationIssue(
+                        PimpValidationSeverity.ERROR,
+                        "BOOT_MISSING_SYSTEM_CNF",
+                        "SYSTEM.CNF;1 is missing from root directory."
+                    )
+                }
+                if (filesFound.none { it.equals("PSX.EXE;1", ignoreCase = true) }) {
+                    issues += PimpValidationIssue(
+                        PimpValidationSeverity.WARNING,
+                        "BOOT_MISSING_PSX_EXE",
+                        "PSX.EXE;1 is missing from root directory — disc will stop at the PlayStation logo and cannot boot."
+                    )
                 }
             }
 

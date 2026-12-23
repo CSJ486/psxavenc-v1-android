@@ -195,6 +195,52 @@ class PimpTest {
         assertTrue(valReport.filesFound.contains("NAMES.TXT;1"))
         assertTrue(valReport.filesFound.contains("0.STR;1"))
         assertTrue(valReport.filesFound.contains("9.STR;1"))
+
+        // Verify raw Mode 2 CD-XA attributes, Form 1 EOF/EOR submode (0x89), and PVD ASCII timestamp
+        val binBytes = binFile.readBytes()
+        fun sectorAt(lba: Int) = binBytes.copyOfRange(lba * 2352, (lba + 1) * 2352)
+
+        val pvdSec = sectorAt(16)
+        assertEquals(0x09, pvdSec[18].toInt() and 0xFF)
+        val pvdTimestamp = String(pvdSec, 24 + 813, 16, Charsets.US_ASCII)
+        assertTrue("Expected 16-digit PVD timestamp, got '$pvdTimestamp'", pvdTimestamp.matches(Regex("\\d{16}")))
+        assertEquals(0x89, sectorAt(17)[18].toInt() and 0xFF)
+        assertEquals(0x89, sectorAt(19)[18].toInt() and 0xFF)
+        assertEquals(0x89, sectorAt(21)[18].toInt() and 0xFF)
+        assertEquals(0x89, sectorAt(23)[18].toInt() and 0xFF)
+
+        val rootUser = sectorAt(23).copyOfRange(24, 24 + 2048)
+        var pos = 0
+        val attrsByName = mutableMapOf<String, Pair<Int, Int>>()
+        val extentByName = mutableMapOf<String, Pair<Int, Int>>()
+        while (pos < rootUser.size) {
+            val recLen = rootUser[pos].toInt() and 0xFF
+            if (recLen == 0) break
+            val nameLen = rootUser[pos + 32].toInt() and 0xFF
+            val name = String(rootUser, pos + 33, nameLen, Charsets.US_ASCII)
+            val fileLba = ByteBuffer.wrap(rootUser, pos + 2, 4).order(ByteOrder.LITTLE_ENDIAN).int
+            val fileSize = ByteBuffer.wrap(rootUser, pos + 10, 4).order(ByteOrder.LITTLE_ENDIAN).int
+            val baseLen = 33 + nameLen
+            val pad = if (baseLen % 2 != 0) 1 else 0
+            val su = pos + baseLen + pad
+            if (su + 14 <= pos + recLen && rootUser[su + 6] == 'X'.code.toByte() && rootUser[su + 7] == 'A'.code.toByte()) {
+                val attrs = ((rootUser[su + 4].toInt() and 0xFF) shl 8) or (rootUser[su + 5].toInt() and 0xFF)
+                val xaFileNum = rootUser[su + 8].toInt() and 0xFF
+                attrsByName[name] = attrs to xaFileNum
+                extentByName[name] = fileLba to fileSize
+            }
+            pos += recLen
+        }
+
+        // 0.STR;1 (raw STRCD) must NOT set bit 14 (0x4000 CD-DA audio); expects 0x3D55 and XA file #1
+        assertEquals(0x3D55 to 0x01, attrsByName["0.STR;1"])
+        // Form 1 files must use 0x0D55, XA file #0, and EOF|Data|EOR (0x89) on last sector
+        for (f1 in listOf("SYSTEM.CNF;1", "PSX.EXE;1", "NAMES.TXT;1")) {
+            assertEquals(0x0D55 to 0x00, attrsByName[f1])
+            val (lba, size) = extentByName.getValue(f1)
+            val nsec = maxOf(1, (size + 2047) / 2048)
+            assertEquals("Expected 0x89 EOF|Data|EOR on last sector of $f1", 0x89, sectorAt(lba + nsec - 1)[18].toInt() and 0xFF)
+        }
     }
 
     @Test
@@ -246,8 +292,59 @@ class PimpTest {
         assertTrue(res.success)
         val isoFile = File(res.imageFilePath!!)
         assertEquals(0L, isoFile.length() % 2048L)
-        assertEquals(PimpImageFormat.ISO_2048, res.validation!!.imageFormat)
-        assertTrue(res.validation!!.passed)
+        val validation = requireNotNull(res.validation)
+        assertEquals(PimpImageFormat.ISO_2048, validation.imageFormat)
+        assertTrue(validation.passed)
+        assertTrue(res.issues.any { it.code == "BOOT_MISSING_PSX_EXE" })
+        assertTrue(res.summary.contains("NOT BOOTABLE"))
+    }
+
+    @Test
+    fun str2336IsProbedWrappedIntoBinCueAndRejectedInIso2048() {
+        val str2336Bytes = buildSyntheticRawStrcdSector().copyOfRange(16, 2352)
+        assertEquals(2336, str2336Bytes.size)
+        val probe = PimpValidator.probeStrBytes(str2336Bytes)
+        assertEquals(PimpStrFormatKind.STR_2336, probe.kind)
+        assertEquals(320, probe.width)
+        assertEquals(240, probe.height)
+        assertTrue(probe.isValidForDisc)
+
+        val strFile = tempFolder.newFile("encoder_out.str").apply { writeBytes(str2336Bytes) }
+        val slots = (0 until PimpConstants.SLOT_COUNT).map { idx ->
+            if (idx == 0) PimpMovieSlot(idx, sourceFileName = "encoder_out.str", localCachePath = strFile.absolutePath, sizeBytes = strFile.length(), probe = PimpValidator.probeStrFile(strFile))
+            else PimpMovieSlot(idx)
+        }
+
+        val binOut = tempFolder.newFolder("PiMP_STR2336_Bin")
+        val binRes = PimpDiscAuthor.buildDisc(
+            outputDir = binOut,
+            options = PimpDiscBuildOptions(imageFormat = PimpImageFormat.BIN_CUE_MODE2_2352),
+            namesDoc = PimpNamesDocument.createDefault(),
+            systemCnfText = PimpConstants.DEFAULT_SYSTEM_CNF_BODY,
+            exeInfo = null,
+            infoData = null,
+            slots = slots
+        )
+        assertTrue("Expected BIN/CUE success for 2336B STR: ${binRes.issues}", binRes.success)
+        val report = requireNotNull(binRes.validation)
+        assertTrue(report.passed)
+        assertEquals(0, report.syncErrors)
+        assertEquals(0, report.edcErrors)
+        assertTrue(binRes.issues.any { it.code == "BOOT_MISSING_PSX_EXE" })
+        assertTrue(binRes.summary.contains("NOT BOOTABLE"))
+
+        val isoOut = tempFolder.newFolder("PiMP_STR2336_Iso")
+        val isoRes = PimpDiscAuthor.buildDisc(
+            outputDir = isoOut,
+            options = PimpDiscBuildOptions(imageFormat = PimpImageFormat.ISO_2048),
+            namesDoc = PimpNamesDocument.createDefault(),
+            systemCnfText = PimpConstants.DEFAULT_SYSTEM_CNF_BODY,
+            exeInfo = null,
+            infoData = null,
+            slots = slots
+        )
+        assertFalse(isoRes.success)
+        assertTrue(isoRes.issues.any { it.code == "ISO_REJECTS_RAW_XA" })
     }
 
     private fun buildSyntheticPsxExe(regionString: String): ByteArray {

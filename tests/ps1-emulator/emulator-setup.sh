@@ -74,48 +74,70 @@ if [ "${NEED_PCSX_EXTRACT}" -eq 1 ]; then
   echo "Fetching official PCSX-Redux dev-linux-x64 package (for MIT OpenBIOS / emulator)..."
   TMP_WORK="$(mktemp -d)"
   trap 'rm -rf "${TMP_WORK}"' EXIT
-  MANIFEST_URL="https://distrib.app/storage/manifests/pcsx-redux/dev-linux-x64/manifest.json"
-  DL_URL="$(python3 -c '
-import json, urllib.request
-data = json.loads(urllib.request.urlopen("'"${MANIFEST_URL}"'", timeout=30).read().decode())
-# Pick latest build item
-items = data if isinstance(data, list) else data.get("builds", data.get("items", []))
-item = items[-1] if items else {}
-url = item.get("url") or item.get("downloadUrl") or ""
-if not url and "hash" in item:
-    url = "https://distrib.app/storage/files/" + item["hash"]
-if not url:
-    # Fallback pinned build 1147 package path
-    url = "https://distrib.app/api/v1/artifacts/pcsx-redux/dev-linux-x64/latest"
-print(url)
-' 2>/dev/null || true)"
-
-  if [ -z "${DL_URL}" ]; then
-    DL_URL="https://distrib.app/api/v1/artifacts/pcsx-redux/dev-linux-x64/latest"
-  fi
-  echo "Downloading ${DL_URL} ..."
-  if curl -fsSL --retry 3 --connect-timeout 20 "${DL_URL}" -o "${TMP_WORK}/pcsx-redux.zip" && \
-     unzip -q -o "${TMP_WORK}/pcsx-redux.zip" -d "${TMP_WORK}"; then
-    APPIMAGE="$(find "${TMP_WORK}" -maxdepth 2 -name '*PCSX-Redux*.AppImage' | head -n 1 || true)"
-    if [ -n "${APPIMAGE}" ]; then
-      chmod +x "${APPIMAGE}"
-      if (cd "${TMP_WORK}" && "${APPIMAGE}" --appimage-extract >/dev/null 2>&1); then
-        EXTRACTED_OPENBIOS="$(find "${TMP_WORK}/squashfs-root" -name 'openbios.bin' | head -n 1 || true)"
-        if [ -n "${EXTRACTED_OPENBIOS}" ]; then
-          cp "${EXTRACTED_OPENBIOS}" "${OPENBIOS_PATH}"
-        fi
-        if [ "${GLIBC_OK}" -eq 1 ] && [ -x "${TMP_WORK}/squashfs-root/AppRun" ]; then
-          rm -rf "${PCSX_APPDIR}"
-          mv "${TMP_WORK}/squashfs-root" "${PCSX_APPDIR}"
+  BASE_MANIFEST_URL="https://distrib.app/storage/manifests/pcsx-redux/dev-linux-x64"
+  DL_URL=""
+  CATALOG_JSON=""
+  if CATALOG_JSON="$(curl -fsSL --retry 3 --connect-timeout 20 "${BASE_MANIFEST_URL}/manifest.json")"; then
+    BUILD_IDS="$(printf '%s' "${CATALOG_JSON}" | python3 -c '
+import json, sys
+catalog = json.load(sys.stdin)
+builds = catalog.get("builds", [])
+builds.sort(key=lambda b: (int(b.get("createdAt", 0)), int(b.get("id", 0))), reverse=True)
+for item in builds[:5]:
+    bid = item.get("id")
+    if bid is not None:
+        print(bid)
+')"
+    for BID in ${BUILD_IDS}; do
+      if BUILD_META="$(curl -fsSL --retry 2 --connect-timeout 20 "${BASE_MANIFEST_URL}/manifest-${BID}.json")"; then
+        RESOLVED_PATH="$(printf '%s' "${BUILD_META}" | python3 -c '
+import json, sys
+meta = json.load(sys.stdin)
+print(meta.get("path", ""))
+')"
+        if [ -n "${RESOLVED_PATH}" ]; then
+          if [[ "${RESOLVED_PATH}" == http* ]]; then
+            DL_URL="${RESOLVED_PATH}"
+          else
+            DL_URL="https://distrib.app${RESOLVED_PATH}"
+          fi
+          break
         fi
       else
-        echo "WARN: Failed to extract PCSX-Redux AppImage." >&2
+        echo "WARN: Failed to fetch ${BASE_MANIFEST_URL}/manifest-${BID}.json" >&2
+      fi
+    done
+  else
+    echo "WARN: Failed to fetch catalog ${BASE_MANIFEST_URL}/manifest.json" >&2
+  fi
+
+  if [ -z "${DL_URL}" ]; then
+    echo "WARN: Could not resolve PCSX-Redux download URL from ${BASE_MANIFEST_URL}/manifest.json" >&2
+  else
+    echo "Downloading ${DL_URL} ..."
+    if curl -fsSL --retry 3 --connect-timeout 20 "${DL_URL}" -o "${TMP_WORK}/pcsx-redux.zip" && \
+       unzip -q -o "${TMP_WORK}/pcsx-redux.zip" -d "${TMP_WORK}"; then
+      APPIMAGE="$(find "${TMP_WORK}" -maxdepth 2 -name '*PCSX-Redux*.AppImage' | head -n 1 || true)"
+      if [ -n "${APPIMAGE}" ]; then
+        chmod +x "${APPIMAGE}"
+        if (cd "${TMP_WORK}" && "${APPIMAGE}" --appimage-extract >/dev/null 2>&1); then
+          EXTRACTED_OPENBIOS="$(find "${TMP_WORK}/squashfs-root" -name 'openbios.bin' | head -n 1 || true)"
+          if [ -n "${EXTRACTED_OPENBIOS}" ]; then
+            cp "${EXTRACTED_OPENBIOS}" "${OPENBIOS_PATH}"
+          fi
+          if [ "${GLIBC_OK}" -eq 1 ] && [ -x "${TMP_WORK}/squashfs-root/AppRun" ]; then
+            rm -rf "${PCSX_APPDIR}"
+            mv "${TMP_WORK}/squashfs-root" "${PCSX_APPDIR}"
+          fi
+        else
+          echo "WARN: Failed to extract PCSX-Redux AppImage." >&2
+        fi
+      else
+        echo "WARN: PCSX-Redux AppImage not found inside downloaded archive." >&2
       fi
     else
-      echo "WARN: PCSX-Redux AppImage not found inside downloaded archive." >&2
+      echo "WARN: Could not download optional PCSX-Redux package from ${DL_URL}." >&2
     fi
-  else
-    echo "WARN: Could not download optional PCSX-Redux package from ${DL_URL}." >&2
   fi
 fi
 
@@ -127,6 +149,8 @@ fi
 echo "OpenBIOS ready: ${OPENBIOS_PATH} ($(sha256sum "${OPENBIOS_PATH}" | awk '{print $1}'))"
 if [ -x "${PCSX_APPDIR}/AppRun" ]; then
   echo "PCSX-Redux ready (glibc ${GLIBC_VER} >= 2.38): ${PCSX_APPDIR}/AppRun"
+elif [ "${GLIBC_OK}" -eq 1 ]; then
+  echo "PCSX-Redux unavailable on host (glibc ${GLIBC_VER} >= 2.38); using Mednafen + OpenBIOS."
 else
   echo "PCSX-Redux skipped on host (glibc ${GLIBC_VER} < 2.38 requires >= 2.38); using Mednafen + OpenBIOS."
 fi

@@ -1,5 +1,5 @@
 CROSS ?= mipsel-linux-gnu-
-CC := $(CROSS)gcc
+CC := $(shell command -v $(CROSS)gcc 2>/dev/null || command -v $(CROSS)gcc-14 2>/dev/null || command -v $(CROSS)gcc-12 2>/dev/null || echo $(CROSS)gcc)
 OBJCOPY := $(CROSS)objcopy
 PYTHON := python3
 

@@ -27,7 +27,7 @@ env:
 jobs:
   ffmpeg-source:
     name: Verify Sources & Cache FFmpeg 8.0.1 Archive
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout repository
@@ -53,7 +53,7 @@ jobs:
   ffmpeg-build:
     name: Build & Cache FFmpeg 8.0.1 (${{ matrix.abi }})
     needs: ffmpeg-source
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: true
@@ -116,7 +116,7 @@ jobs:
   native-abi-build:
     name: Build & Verify Native libpsxavenc.so (4 ABIs)
     needs: ffmpeg-build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Checkout repository
@@ -243,7 +243,7 @@ jobs:
   android-unit-tests:
     name: JVM & Robolectric Unit Tests
     needs: ffmpeg-build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Checkout repository
@@ -361,7 +361,7 @@ jobs:
   android-instrumentation-tests:
     name: Android Emulator Instrumentation Tests (API 28 x86_64)
     needs: ffmpeg-build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - name: Checkout repository
@@ -491,7 +491,7 @@ jobs:
 
   host-sanitizers:
     name: Host CLI, Ported Core & Sanitizer Verification (ASan+UBSan+LSan)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout repository
@@ -511,7 +511,7 @@ jobs:
 
   ps1-emulator-test:
     name: PS1 Emulator Playback Test (Mednafen + OpenBIOS)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout repository
@@ -519,9 +519,14 @@ jobs:
 
       - name: Install PS1 emulator, MIPS cross-compiler, FFmpeg & Xvfb dependencies
         run: |
+          set -euo pipefail
           sudo apt-get update
+          MIPSEL_PKGS="gcc-14-mipsel-linux-gnu binutils-mipsel-linux-gnu"
+          if apt-cache policy gcc-mipsel-linux-gnu 2>/dev/null | grep -E "Candidate:\s+[^(\s]" >/dev/null; then
+            MIPSEL_PKGS="gcc-mipsel-linux-gnu"
+          fi
           sudo apt-get install -y gcc libc6-dev mednafen xvfb mesa-utils libgl1-mesa-dri ffmpeg \
-            gcc-mipsel-linux-gnu make python3 curl unzip pkg-config zip \
+            ${MIPSEL_PKGS} make python3 curl unzip pkg-config zip \
             libavformat-dev libavcodec-dev libavutil-dev libswresample-dev libswscale-dev
 
       - name: Set up PS1 emulator binaries and MIT OpenBIOS
@@ -551,7 +556,7 @@ jobs:
   apk-build:
     name: Build Debug & Release APKs (com.csj486.psxencoderandroidv1)
     needs: [ffmpeg-build, native-abi-build]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     outputs:
       release_signing_mode: ${{ steps.signing.outputs.mode }}
@@ -713,7 +718,7 @@ jobs:
        github.event_name == 'workflow_dispatch' ||
        github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
     needs: [apk-build, native-abi-build, android-unit-tests, host-sanitizers, ps1-emulator-test]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write

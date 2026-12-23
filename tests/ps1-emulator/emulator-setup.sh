@@ -20,7 +20,14 @@ MISSING_PKGS=()
 command -v mednafen >/dev/null 2>&1 || MISSING_PKGS+=(mednafen)
 command -v xvfb-run >/dev/null 2>&1 || MISSING_PKGS+=(xvfb)
 command -v ffmpeg >/dev/null 2>&1 || MISSING_PKGS+=(ffmpeg)
-command -v mipsel-linux-gnu-gcc >/dev/null 2>&1 || MISSING_PKGS+=(gcc-mipsel-linux-gnu)
+MIPSEL_GCC="$(command -v mipsel-linux-gnu-gcc || command -v mipsel-linux-gnu-gcc-14 || command -v mipsel-linux-gnu-gcc-12 || true)"
+if [ -z "${MIPSEL_GCC}" ]; then
+  if apt-cache policy gcc-mipsel-linux-gnu 2>/dev/null | grep -E "Candidate:\s+[^(\s]" >/dev/null; then
+    MISSING_PKGS+=(gcc-mipsel-linux-gnu)
+  else
+    MISSING_PKGS+=(gcc-14-mipsel-linux-gnu binutils-mipsel-linux-gnu)
+  fi
+fi
 command -v make >/dev/null 2>&1 || MISSING_PKGS+=(make)
 command -v python3 >/dev/null 2>&1 || MISSING_PKGS+=(python3)
 command -v curl >/dev/null 2>&1 || MISSING_PKGS+=(curl)
@@ -35,9 +42,10 @@ if [ "${#MISSING_PKGS[@]}" -gt 0 ]; then
   DEBIAN_FRONTEND=noninteractive ${SUDO} apt-get install -y -qq "${MISSING_PKGS[@]}"
 fi
 
+MIPSEL_GCC="$(command -v mipsel-linux-gnu-gcc || command -v mipsel-linux-gnu-gcc-14 || command -v mipsel-linux-gnu-gcc-12)"
 echo "Verified Mednafen: $(command -v mednafen)"
 mednafen --version 2>/dev/null | head -n 2 || true
-echo "Verified MIPS cross-compiler: $(mipsel-linux-gnu-gcc --version | head -n 1)"
+echo "Verified MIPS cross-compiler: $(${MIPSEL_GCC} --version | head -n 1)"
 echo "Verified FFmpeg: $(ffmpeg -version | head -n 1)"
 
 # Obtain official MIT-licensed PCSX-Redux OpenBIOS (never copyrighted Sony BIOS)

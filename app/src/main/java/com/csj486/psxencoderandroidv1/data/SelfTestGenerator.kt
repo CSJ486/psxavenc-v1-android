@@ -6,7 +6,7 @@ import java.io.FileOutputStream
 import java.nio.charset.StandardCharsets
 
 /**
- * Generates a deterministic moving-pattern Y4M clip (160x120, I420 planar) for A12 self-test
+ * Generates a deterministic moving-pattern Y4M clip (160x128, I420 planar) for A12 self-test
  * and V4 instrumentation tests. Contains zero sleeps or mock results.
  */
 object SelfTestGenerator {
@@ -14,7 +14,7 @@ object SelfTestGenerator {
     fun generateMovingPatternY4m(
         outFile: File,
         width: Int = 160,
-        height: Int = 120,
+        height: Int = 128,
         frameCount: Int = 30,
         fpsNum: Int = 15,
         fpsDen: Int = 1

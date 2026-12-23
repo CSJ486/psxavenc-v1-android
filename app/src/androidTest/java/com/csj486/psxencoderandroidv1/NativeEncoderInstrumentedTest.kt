@@ -3,9 +3,11 @@ package com.csj486.psxencoderandroidv1
 import android.content.Context
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
@@ -38,7 +40,9 @@ class NativeEncoderInstrumentedTest {
     @Test
     fun aboutActivityRendersIdentityAndNavigatesToSubpages() {
         aboutComposeRule.onNodeWithTag("about_header_card").assertIsDisplayed()
-        aboutComposeRule.onNodeWithText("com.csj486.psxencoderandroidv1").assertIsDisplayed()
+        aboutComposeRule.onNode(
+            hasText("com.csj486.psxencoderandroidv1") and hasAnyAncestor(hasTestTag("about_header_card"))
+        ).assertIsDisplayed()
         aboutComposeRule.onNodeWithTag("nav_app_license").performScrollTo().performClick()
         aboutComposeRule.onNodeWithTag("subpage_app_license").assertIsDisplayed()
         aboutComposeRule.onNodeWithTag("about_nav_back").performClick()
@@ -90,28 +94,28 @@ class NativeEncoderInstrumentedTest {
         val strcdOut = File(dir, "it_selftest_${System.nanoTime()}.str")
         val strvOut = File(dir, "it_selftest_v_${System.nanoTime()}.str")
         try {
-            SelfTestGenerator.generateMovingPatternY4m(inFile, width = 160, height = 120, frameCount = 30, fpsNum = 15, fpsDen = 1)
+            SelfTestGenerator.generateMovingPatternY4m(inFile, width = 160, height = 128, frameCount = 30, fpsNum = 15, fpsDen = 1)
 
             val strcdOpts = EncodeOptions(
                 format = PsxFormat.STRCD, bsCodec = BsCodec.V2,
-                width = 160, height = 120, fpsNum = 15, fpsDen = 1, cdSpeed = 2
+                width = 160, height = 128, fpsNum = 15, fpsDen = 1, cdSpeed = 2
             )
             val strcdRes = encode(inFile, strcdOut, strcdOpts)
             assertTrue("STRCD encode failed: ${strcdRes.message}", strcdRes.isOk)
             assertTrue("Expected bytes written > 0", strcdRes.bytesWritten > 0)
 
-            val strcdRep = verify(strcdOut, PsxFormat.STRCD.id, 160, 120, 0, true)
+            val strcdRep = verify(strcdOut, PsxFormat.STRCD.id, 160, 128, 0, true)
             assertTrue("STRCD verify failed: ${strcdRep.summary}", strcdRep.passed)
             assertEquals(0, strcdRep.edcErrors)
 
             val strvOpts = EncodeOptions(
                 format = PsxFormat.STRV, bsCodec = BsCodec.V3,
-                width = 160, height = 120, fpsNum = 15, fpsDen = 1, cdSpeed = 2
+                width = 160, height = 128, fpsNum = 15, fpsDen = 1, cdSpeed = 2
             )
             val strvRes = encode(inFile, strvOut, strvOpts)
             assertTrue("STRV encode failed: ${strvRes.message}", strvRes.isOk)
 
-            val strvRep = verify(strvOut, PsxFormat.STRV.id, 160, 120, 0, false)
+            val strvRep = verify(strvOut, PsxFormat.STRV.id, 160, 128, 0, false)
             assertTrue("STRV verify failed: ${strvRep.summary}", strvRep.passed)
         } finally {
             inFile.delete()

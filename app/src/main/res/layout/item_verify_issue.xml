@@ -3,19 +3,24 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:paddingVertical="6dp">
+    android:padding="6dp"
+    android:layout_marginBottom="4dp"
+    android:background="@color/holo_console_bg">
 
     <TextView
         android:id="@+id/tv_issue_header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:textAppearance="?attr/textAppearanceLabelMedium"
-        android:textColor="@color/md_on_surface" />
+        android:fontFamily="monospace"
+        android:textSize="11sp"
+        android:textStyle="bold"
+        android:textColor="@color/holo_amber" />
 
     <TextView
-        android:id="@+id/tv_issue_message"
+        android:id="@+id/tv_issue_msg"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:textAppearance="?attr/textAppearanceBodySmall"
-        android:textColor="@color/md_on_surface_variant" />
+        android:fontFamily="monospace"
+        android:textSize="11sp"
+        android:textColor="@color/holo_text_secondary" />
 </LinearLayout>

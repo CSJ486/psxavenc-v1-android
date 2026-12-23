@@ -1,0 +1,419 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/holo_bg">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="12dp">
+
+        <!-- Batch Queue Section -->
+        <TextView style="@style/HoloSectionHeader" android:text="@string/encoder_queue_header" />
+        <View android:layout_width="match_parent" android:layout_height="2dp" android:background="@color/holo_blue" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginTop="6dp">
+
+            <Button
+                android:id="@+id/btn_enc_add_files"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="4dp"
+                android:background="@drawable/holo_btn"
+                android:text="@string/action_add_files"
+                android:textSize="12sp"
+                android:textColor="@color/holo_text_primary" />
+
+            <Button
+                android:id="@+id/btn_enc_pick_out"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="4dp"
+                android:background="@drawable/holo_btn"
+                android:text="@string/action_pick_output"
+                android:textSize="12sp"
+                android:textColor="@color/holo_text_primary" />
+
+            <Button
+                android:id="@+id/btn_enc_clear"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:minWidth="72dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/holo_btn"
+                android:text="@string/action_clear_queue"
+                android:textSize="12sp"
+                android:textColor="@color/holo_text_secondary" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tv_enc_out_dir"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="monospace"
+            android:textSize="11sp"
+            android:textColor="@color/holo_text_muted"
+            android:text="Output: app cache/output (or pick SAF folder)" />
+
+        <LinearLayout
+            android:id="@+id/container_enc_queue"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/holo_panel"
+            android:padding="6dp" />
+
+        <!-- Target Format & BS Codec -->
+        <TextView style="@style/HoloSectionHeader" android:layout_marginTop="12dp" android:text="@string/encoder_format_header" />
+        <View android:layout_width="match_parent" android:layout_height="2dp" android:background="@color/holo_blue" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="@drawable/holo_panel"
+            android:padding="10dp"
+            android:layout_marginTop="6dp">
+
+            <TextView style="@style/HoloLabel" android:text="Output Format" />
+            <Spinner
+                android:id="@+id/spinner_enc_format"
+                android:layout_width="match_parent"
+                android:layout_height="48dp" />
+
+            <TextView
+                android:id="@+id/tv_enc_format_note"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textSize="11sp"
+                android:textColor="@color/holo_text_secondary"
+                android:paddingTop="2dp" />
+
+            <TextView style="@style/HoloLabel" android:layout_marginTop="6dp" android:text="BS Video Codec (v2 / v3 / v3dc)" />
+            <Spinner
+                android:id="@+id/spinner_enc_bs_codec"
+                android:layout_width="match_parent"
+                android:layout_height="48dp" />
+        </LinearLayout>
+
+        <!-- Video Options -->
+        <TextView style="@style/HoloSectionHeader" android:layout_marginTop="12dp" android:text="@string/encoder_video_header" />
+        <View android:layout_width="match_parent" android:layout_height="2dp" android:background="@color/holo_blue" />
+
+        <LinearLayout
+            android:id="@+id/panel_enc_video"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="@drawable/holo_panel"
+            android:padding="10dp"
+            android:layout_marginTop="6dp">
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginEnd="6dp">
+                    <TextView style="@style/HoloLabel" android:text="Width (16-640)" />
+                    <EditText
+                        android:id="@+id/et_enc_width"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:inputType="number"
+                        android:text="320"
+                        android:textSize="13sp"
+                        android:textColor="@color/holo_text_primary"
+                        android:background="@drawable/holo_edittext"
+                        android:paddingStart="6dp" />
+                </LinearLayout>
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="6dp">
+                    <TextView style="@style/HoloLabel" android:text="Height (16-512)" />
+                    <EditText
+                        android:id="@+id/et_enc_height"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:inputType="number"
+                        android:text="240"
+                        android:textSize="13sp"
+                        android:textColor="@color/holo_text_primary"
+                        android:background="@drawable/holo_edittext"
+                        android:paddingStart="6dp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="6dp">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginEnd="6dp">
+                    <TextView style="@style/HoloLabel" android:text="FPS (1-60)" />
+                    <EditText
+                        android:id="@+id/et_enc_fps"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:inputType="numberDecimal"
+                        android:text="15"
+                        android:textSize="13sp"
+                        android:textColor="@color/holo_text_primary"
+                        android:background="@drawable/holo_edittext"
+                        android:paddingStart="6dp" />
+                </LinearLayout>
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="6dp">
+                    <TextView style="@style/HoloLabel" android:text="CD Speed" />
+                    <Spinner
+                        android:id="@+id/spinner_enc_cd_speed"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="6dp">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginEnd="6dp">
+                    <TextView style="@style/HoloLabel" android:text="STR Video ID (hex)" />
+                    <EditText
+                        android:id="@+id/et_enc_str_vid_id"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:text="8001"
+                        android:textSize="13sp"
+                        android:fontFamily="monospace"
+                        android:textColor="@color/holo_text_primary"
+                        android:background="@drawable/holo_edittext"
+                        android:paddingStart="6dp" />
+                </LinearLayout>
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="6dp">
+                    <TextView style="@style/HoloLabel" android:text="Alignment (bytes)" />
+                    <EditText
+                        android:id="@+id/et_enc_alignment"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:inputType="number"
+                        android:text="16"
+                        android:textSize="13sp"
+                        android:textColor="@color/holo_text_primary"
+                        android:background="@drawable/holo_edittext"
+                        android:paddingStart="6dp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <CheckBox
+                android:id="@+id/cb_enc_ignore_aspect"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:text="Stretch / Ignore aspect ratio"
+                android:textColor="@color/holo_text_primary"
+                android:textSize="12sp" />
+
+            <CheckBox
+                android:id="@+id/cb_enc_trailing_audio"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:text="STR trailing audio (-X)"
+                android:textColor="@color/holo_text_primary"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- Audio Options -->
+        <TextView style="@style/HoloSectionHeader" android:layout_marginTop="12dp" android:text="@string/encoder_audio_header" />
+        <View android:layout_width="match_parent" android:layout_height="2dp" android:background="@color/holo_blue" />
+
+        <LinearLayout
+            android:id="@+id/panel_enc_audio"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="@drawable/holo_panel"
+            android:padding="10dp"
+            android:layout_marginTop="6dp">
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginEnd="6dp">
+                    <TextView style="@style/HoloLabel" android:text="Sample Rate (Hz)" />
+                    <Spinner android:id="@+id/spinner_enc_freq" android:layout_width="match_parent" android:layout_height="48dp" />
+                </LinearLayout>
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="6dp">
+                    <TextView style="@style/HoloLabel" android:text="Channels" />
+                    <Spinner android:id="@+id/spinner_enc_channels" android:layout_width="match_parent" android:layout_height="48dp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="6dp">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginEnd="6dp">
+                    <TextView style="@style/HoloLabel" android:text="XA/ADP Bit Depth" />
+                    <Spinner android:id="@+id/spinner_enc_bits" android:layout_width="match_parent" android:layout_height="48dp" />
+                </LinearLayout>
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="6dp">
+                    <TextView style="@style/HoloLabel" android:text="Interleave (-i)" />
+                    <EditText
+                        android:id="@+id/et_enc_interleave"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:inputType="number"
+                        android:text="2048"
+                        android:textSize="13sp"
+                        android:textColor="@color/holo_text_primary"
+                        android:background="@drawable/holo_edittext"
+                        android:paddingStart="6dp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="6dp">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginEnd="4dp">
+                    <TextView style="@style/HoloLabel" android:text="XA File" />
+                    <EditText
+                        android:id="@+id/et_enc_xa_file"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:inputType="number"
+                        android:text="1"
+                        android:textSize="13sp"
+                        android:textColor="@color/holo_text_primary"
+                        android:background="@drawable/holo_edittext"
+                        android:paddingStart="6dp" />
+                </LinearLayout>
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="4dp" android:layout_marginEnd="4dp">
+                    <TextView style="@style/HoloLabel" android:text="XA Ch" />
+                    <EditText
+                        android:id="@+id/et_enc_xa_channel"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:inputType="number"
+                        android:text="0"
+                        android:textSize="13sp"
+                        android:textColor="@color/holo_text_primary"
+                        android:background="@drawable/holo_edittext"
+                        android:paddingStart="6dp" />
+                </LinearLayout>
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="4dp">
+                    <TextView style="@style/HoloLabel" android:text="Loop (ms)" />
+                    <EditText
+                        android:id="@+id/et_enc_loop_ms"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:inputType="numberSigned"
+                        android:text="-1"
+                        android:textSize="13sp"
+                        android:textColor="@color/holo_text_primary"
+                        android:background="@drawable/holo_edittext"
+                        android:paddingStart="6dp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <CheckBox
+                android:id="@+id/cb_enc_enable_loop"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:text="Enable SPU/VAG loop (-L)"
+                android:textColor="@color/holo_text_primary"
+                android:textSize="12sp" />
+
+            <CheckBox
+                android:id="@+id/cb_enc_no_dummy"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:text="No leading silent block (-D)"
+                android:textColor="@color/holo_text_primary"
+                android:textSize="12sp" />
+
+            <CheckBox
+                android:id="@+id/cb_enc_auto_verify"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:checked="true"
+                android:text="Verify output sectors/headers after encode"
+                android:textColor="@color/holo_text_primary"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- Plan Preview -->
+        <TextView style="@style/HoloSectionHeader" android:layout_marginTop="12dp" android:text="@string/encoder_plan_header" />
+        <View android:layout_width="match_parent" android:layout_height="2dp" android:background="@color/holo_blue" />
+
+        <TextView
+            android:id="@+id/tv_enc_plan"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/holo_console"
+            android:padding="8dp"
+            android:fontFamily="monospace"
+            android:textSize="11sp"
+            android:textColor="@color/holo_blue"
+            android:text="psxavenc -t strcd …" />
+
+        <!-- Run Actions -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginTop="10dp">
+
+            <Button
+                android:id="@+id/btn_enc_start"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="2"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/holo_btn_primary"
+                android:text="@string/action_start_encode"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:textColor="@color/holo_text_primary" />
+
+            <Button
+                android:id="@+id/btn_enc_cancel"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/holo_btn"
+                android:enabled="false"
+                android:text="@string/action_cancel"
+                android:textSize="12sp"
+                android:textColor="@color/holo_red" />
+        </LinearLayout>
+
+        <!-- Progress & Log -->
+        <TextView style="@style/HoloSectionHeader" android:layout_marginTop="12dp" android:text="@string/encoder_progress_header" />
+        <View android:layout_width="match_parent" android:layout_height="2dp" android:background="@color/holo_blue" />
+
+        <ProgressBar
+            android:id="@+id/progress_enc"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="8dp"
+            android:layout_marginTop="8dp"
+            android:max="100"
+            android:progress="0"
+            android:progressDrawable="@drawable/holo_progress" />
+
+        <TextView
+            android:id="@+id/tv_enc_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="monospace"
+            android:textSize="11sp"
+            android:textColor="@color/holo_text_secondary"
+            android:text="Idle" />
+
+        <TextView
+            android:id="@+id/tv_enc_log"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minLines="5"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/holo_console"
+            android:padding="8dp"
+            android:fontFamily="monospace"
+            android:textSize="11sp"
+            android:textColor="@color/holo_green"
+            android:text="[ready] Select input media files and choose a target PSX format." />
+
+    </LinearLayout>
+</ScrollView>

@@ -1,44 +1,21 @@
 # Third-Party Notices
 
-## 1. psxavenc-hd (upstream)
+## 1. psxavenc-adp (`John-Spier/psxavenc-adp`)
+- **Repository**: `https://github.com/John-Spier/psxavenc-adp`
+- **Pinned Commit**: `d014a2f322238f31ae46304f37f6dc69241372a6` (tag `0.3.2`)
+- **License**: zlib-style license (preserved verbatim in `third_party/psxavenc-adp/LICENSE` and `app/src/main/cpp/psxavenc-adp/LICENSE`):
+  - Copyright (c) 2019 Ben "GreaseMonkey" Russell
+  - Copyright (c) 2019, 2020, 2023 Adrian "asie" Siekierka
+  - Copyright (c) 2023, 2025 spicyjpeg
+- **Modifications**: Pristine upstream files are kept in `third_party/psxavenc-adp/`. Android-ported copies in `app/src/main/cpp/psxavenc-adp/` are marked with top `ANDROID-PORT` notices and inline `// ANDROID-PORT:` comments for reentrant JNI execution, custom `AVIOContext` descriptor I/O, checked buffer bounds, bug fixes (XA buffer offset, NV21 stride, `avformat_close_input`), and cancellation hooks.
 
-- Repository: https://github.com/ggieggie/psxavenc-hd
-- Pinned commit: `510b11ba44725037ce0b8ab043819fab6b16a33c` (2025-02-18)
-- License: zlib-style license (preserved verbatim at `app/src/main/cpp/psxavenc-hd/LICENSE`)
-- Authors named in upstream headers: Ben "GreaseMonkey" Russell, Adrian "asie" Siekierka, spicyjpeg
-- Altered files (`libpsxav/adpcm.c`, `psxavenc/common.h`, `psxavenc/decoding.c`, `psxavenc/filefmt.c`, `psxavenc/mdec.c`, `psxavenc/psxavenc.c`, `meson.build`) carry top alteration notices and `// ANDROID-PORT:` comments marking each change.
-
-```text
-Copyright (c) 2019 Ben "GreaseMonkey" Russell
-Copyright (c) 2019, 2020, 2023 Adrian "asie" Siekierka
-
-This software is provided 'as-is', without any express or implied
-warranty. In no event will the authors be held liable for any damages
-arising from the use of this software.
-
-Permission is granted to anyone to use this software for any purpose,
-including commercial applications, and to alter it and redistribute it
-freely, subject to the following restrictions:
-
-1. The origin of this software must not be misrepresented; you must not
-   claim that you wrote the original software. If you use this software
-   in a product, an acknowledgment in the product documentation would be
-   appreciated but is not required.
-2. Altered source versions must be plainly marked as such, and must not be
-   misrepresented as being the original software.
-3. This notice may not be removed or altered from any source distribution.
-```
-
-## 2. FFmpeg
-
-- Tag: `n7.1.6`
-- Commit: `bfc1195a2bc9b3d88cd4d1fddfb23193a6ef08ee`
-- Repository: https://github.com/FFmpeg/FFmpeg
-- Intended configuration: `--disable-gpl --disable-nonfree` (no `--enable-version3`), producing static LGPL v2.1+ libraries (`libavformat`, `libavcodec`, `libswresample`, `libswscale`, `libavutil`) linked statically into `libpsxavenc.so`.
-
-### Distribution & LGPL Notice (Informational, Not Legal Advice)
-
-If binary builds of this application containing statically linked FFmpeg libraries are distributed to third parties, LGPL v2.1+ obligations apply:
-1. Retain all FFmpeg copyright notices and distribute a copy of the GNU LGPL v2.1+ text.
-2. Provide or offer the corresponding FFmpeg source code and exact configure options recorded in `app/src/main/cpp/ffmpeg-android/<abi>/BUILD_INFO.txt` and runtime `psxavenc_build_info()`.
-3. Provide a mechanism allowing recipients to relink the application or native library with a modified version of FFmpeg (for example, releasing relinkable object archives or Gradle/CMake build inputs). How relinking is provided for distribution is a decision for the repository owner.
+## 2. FFmpeg 8.0.1
+- **Source**: `https://ffmpeg.org/releases/ffmpeg-8.0.1.tar.xz`
+- **Upstream Script Reference**: `third_party/psxavenc-adp/.github/scripts/build.sh` originally configured FFmpeg `8.0.1` with `--enable-gpl --enable-version3` and encoders/muxers disabled.
+- **Android Build Configuration**: `tools/build-ffmpeg-android.sh` configures FFmpeg `8.0.1` as static libraries with **`--disable-gpl --disable-nonfree`** (GNU LGPL v2.1+) and enables required demuxers, decoders, parsers, built-in LGPL encoders, and muxers for offline encoding and reverse conversion.
+- **External Codec License Note**: External encoder libraries are **NOT** bundled in the default LGPL build:
+  - `libx264` (H.264): GPL v2+ — excluded.
+  - `libmp3lame` (MP3 encoding): LGPL — external dependency, not built in default script.
+  - `libvpx` (VP8/VP9 encoding for WebM): BSD — external dependency, not built in default script.
+  - Built-in FFmpeg LGPL encoders enabled instead: `mpeg4`, `mjpeg`, `mpeg1video`, `mpeg2video`, `ffv1`, `rawvideo`, `png`, `aac`, `flac`, `opus`, `vorbis`, `alac`, `mp2`, `pcm_s16le`, `pcm_s16be`, `pcm_s24le`, `pcm_s24be`, `pcm_s32le`, `pcm_f32le`, `pcm_u8`.
+- **LGPL Compliance Reminder**: When distributing binaries statically linked with LGPL FFmpeg, retain copyright notices, expose the exact FFmpeg configure flags (shown in Settings -> Native Build Info), provide corresponding FFmpeg source code, and support relinking with modified FFmpeg libraries. (Informational notice, not legal advice.)

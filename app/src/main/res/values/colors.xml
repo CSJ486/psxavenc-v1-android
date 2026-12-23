@@ -1,26 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="md_primary">#2855B8</color>
-    <color name="md_on_primary">#FFFFFF</color>
-    <color name="md_primary_container">#DCE4FF</color>
-    <color name="md_on_primary_container">#0D2152</color>
+    <!-- Classic Android Holo Dark palette -->
+    <color name="holo_bg">#000000</color>
+    <color name="holo_actionbar_bg">#121212</color>
+    <color name="holo_tab_bg">#1C1C1C</color>
+    <color name="holo_panel_bg">#141414</color>
+    <color name="holo_panel_alt">#1D1D1D</color>
+    <color name="holo_console_bg">#090909</color>
+    <color name="holo_divider">#333333</color>
+    <color name="holo_divider_bright">#4C4C4C</color>
 
-    <color name="md_secondary">#4C5C78</color>
-    <color name="md_secondary_container">#DDE6F6</color>
-    <color name="md_on_secondary_container">#1A283F</color>
+    <color name="holo_blue">#33B5E5</color>
+    <color name="holo_blue_dark">#0099CC</color>
+    <color name="holo_blue_press">#225566</color>
+    <color name="holo_blue_btn_bg">#1A4A5E</color>
 
-    <color name="md_surface">#F8F9FC</color>
-    <color name="md_surface_container">#EEF1F8</color>
-    <color name="md_on_surface">#181C24</color>
-    <color name="md_on_surface_variant">#4E5869</color>
-    <color name="md_outline">#C6CEDE</color>
+    <color name="holo_green">#99CC00</color>
+    <color name="holo_amber">#FFBB33</color>
+    <color name="holo_red">#FF4444</color>
 
-    <color name="md_error">#B3261E</color>
-    <color name="md_error_container">#F9DEDC</color>
-    <color name="md_on_error_container">#410E0B</color>
-
-    <color name="status_pass">#1E7E45</color>
-    <color name="status_warn">#B26A00</color>
-    <color name="status_warn_container">#FFF0D6</color>
-    <color name="status_on_warn_container">#452600</color>
+    <color name="holo_text_primary">#F2F2F2</color>
+    <color name="holo_text_secondary">#B0B0B0</color>
+    <color name="holo_text_muted">#7A7A7A</color>
+    <color name="holo_btn_bg">#2A2A2A</color>
+    <color name="holo_btn_pressed">#3E3E3E</color>
+    <color name="holo_btn_disabled">#191919</color>
 </resources>

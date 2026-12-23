@@ -1,9 +1,9 @@
 # Keep JNI bridge, native methods, and callback types invoked from C (B6)
--keep class com.example.psxvideoencoder.nativebridge.** { *; }
--keepclasseswithmembernames,includedescriptorclasses class com.example.psxvideoencoder.nativebridge.** {
+-keep class com.csj486.psxencoderandroidv1.nativebridge.** { *; }
+-keepclasseswithmembernames,includedescriptorclasses class com.csj486.psxencoderandroidv1.nativebridge.** {
     native <methods>;
 }
--keepclassmembers class com.example.psxvideoencoder.nativebridge.** {
+-keepclassmembers class com.csj486.psxencoderandroidv1.nativebridge.** {
     <init>(...);
     void onProgress(...);
     void onLog(...);

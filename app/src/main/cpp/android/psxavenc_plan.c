@@ -1,568 +1,281 @@
-/*
- * Copyright (c) 2026 PSX Video Encoder Android Port contributors
- * No license has been chosen yet for the Android wrapper code (see LICENSE-APP.txt).
- */
-
 #include "psxavenc_api.h"
 #include "psxavenc_log.h"
+#include "args.h"
 #include "libpsxav.h"
 
 #include <stdio.h>
 #include <string.h>
 
-static const char *k_format_names[9] = {
-	"xa", "xacd",
-	"spu", "spui",
-	"vag", "vagi",
-	"str2", "str2cd",
-	"sbs2"
-};
-
-static int round_up_16(int v)
-{
-	if (v <= 0) {
-		return 0;
-	}
-	return (v + 15) & ~15;
-}
-
-static void append_shell_quoted(char *dst, size_t dst_cap, const char *arg)
-{
-	if (dst == NULL || dst_cap == 0 || arg == NULL) {
-		return;
-	}
-	size_t len = strlen(dst);
-	if (len + 2 >= dst_cap) {
-		return;
-	}
-	if (len > 0) {
-		dst[len++] = ' ';
-		dst[len] = '\0';
-	}
-
-	bool needs_quote = (arg[0] == '\0');
-	for (const char *p = arg; *p != '\0'; p++) {
-		char c = *p;
-		if (!((c >= 'a' && c <= 'z') ||
-		      (c >= 'A' && c <= 'Z') ||
-		      (c >= '0' && c <= '9') ||
-		      c == '_' || c == '-' || c == '.' || c == '/' || c == ':' || c == '=' || c == ',')) {
-			needs_quote = true;
-			break;
-		}
-	}
-
-	if (!needs_quote) {
-		snprintf(dst + len, dst_cap - len, "%s", arg);
-		return;
-	}
-
-	if (len + 2 < dst_cap) {
-		dst[len++] = '\'';
-		for (const char *p = arg; *p != '\0'; p++) {
-			if (*p == '\'') {
-				if (len + 4 >= dst_cap) {
-					break;
-				}
-				memcpy(dst + len, "'\\''", 4);
-				len += 4;
-			} else {
-				if (len + 2 >= dst_cap) {
-					break;
-				}
-				dst[len++] = *p;
-			}
-		}
-		if (len + 1 < dst_cap) {
-			dst[len++] = '\'';
-		}
-		dst[len] = '\0';
+const char *psxavenc_format_name(int format) {
+	switch (format) {
+		case FORMAT_XA: return "xa";
+		case FORMAT_XACD: return "xacd";
+		case FORMAT_SPU: return "spu";
+		case FORMAT_VAG: return "vag";
+		case FORMAT_SPUI: return "spui";
+		case FORMAT_VAGI: return "vagi";
+		case FORMAT_STR: return "str";
+		case FORMAT_STRCD: return "strcd";
+		case FORMAT_STRSPU: return "strspu";
+		case FORMAT_STRV: return "strv";
+		case FORMAT_SBS: return "sbs";
+		case FORMAT_ADP: return "adp";
+		default: return "unknown";
 	}
 }
 
-void psxavenc_options_init_defaults(psxavenc_options_t *opt)
-{
-	if (opt == NULL) {
-		return;
-	}
-	memset(opt, 0, sizeof(*opt));
-	opt->format = 7; /* str2cd */
-	opt->file_number = 0;
-	opt->channel_number = 0;
-	opt->frequency = PSX_AUDIO_XA_FREQ_DOUBLE;
-	opt->bits_per_sample = 4;
-	opt->channels = 1;
-	opt->loop = false;
-	opt->interleave = 0;
-	opt->alignment = 2048;
-	opt->video_width = 320;
-	opt->video_height = 240;
-	opt->ignore_aspect_ratio = false;
-	opt->video_fps_num = 15;
-	opt->video_fps_den = 1;
-	opt->cd_speed = 2;
-	opt->quiet = false;
-	opt->time_proportional_audio = false;
-	opt->audio_stream_index = -1;
-	opt->video_stream_index = -1;
-	opt->decoded_queue_cap_bytes = PSXAVENC_DEFAULT_QUEUE_CAP_BYTES;
-}
-
-void psxavenc_verify_params_init_defaults(
-	psxavenc_verify_params_t *params,
-	const psxavenc_options_t *opt_or_null,
-	const psxavenc_plan_t *plan_or_null)
-{
-	if (params == NULL) {
-		return;
-	}
-	memset(params, 0, sizeof(*params));
-	params->expected_width = -1;
-	params->expected_height = -1;
-	params->expected_fps_num = 15;
-	params->expected_fps_den = 1;
-	params->expected_frequency = -1;
-	params->expected_channels = -1;
-	params->expected_bits_per_sample = -1;
-	params->expected_file_number = -1;
-	params->expected_channel_number = -1;
-	params->expected_cd_speed = -1;
-	params->expected_alignment = -1;
-	params->expected_interleave = -1;
-	params->expected_loop = false;
-	params->expected_frames_encoded = -1;
-	params->time_proportional_audio = false;
-
-	if (opt_or_null != NULL) {
-		params->expected_file_number = opt_or_null->file_number;
-		params->expected_channel_number = opt_or_null->channel_number;
-		params->expected_cd_speed = opt_or_null->cd_speed;
-		params->expected_alignment = opt_or_null->alignment;
-		params->expected_loop = opt_or_null->loop;
-		params->expected_bits_per_sample = opt_or_null->bits_per_sample;
-		params->time_proportional_audio = opt_or_null->time_proportional_audio;
-	}
-	if (plan_or_null != NULL) {
-		params->expected_width = plan_or_null->final_width;
-		params->expected_height = plan_or_null->final_height;
-		params->expected_fps_num = plan_or_null->fps_num;
-		params->expected_fps_den = plan_or_null->fps_den;
-		params->expected_frequency = plan_or_null->effective_frequency;
-		params->expected_channels = plan_or_null->effective_channels;
-		params->expected_interleave = plan_or_null->rounded_interleave;
+const char *psxavenc_bs_codec_name(int bs_codec) {
+	switch (bs_codec) {
+		case BS_CODEC_V2: return "v2";
+		case BS_CODEC_V3: return "v3";
+		case BS_CODEC_V3DC: return "v3dc";
+		default: return "unknown";
 	}
 }
 
-void psxavenc_compute_video_dimensions(
-	int src_width,
-	int src_height,
-	int box_width,
-	int box_height,
-	bool ignore_aspect_ratio,
-	int *out_width,
-	int *out_height)
-{
-	int w = round_up_16(box_width);
-	int h = round_up_16(box_height);
-	if (w < 16) {
-		w = 16;
+int psxavenc_format_is_supported(int format) {
+	if (format == FORMAT_STRSPU) {
+		return 0; // Unimplemented upstream (assert(false) in filefmt.c)
 	}
-	if (h < 16) {
-		h = 16;
-	}
-
-	if (!ignore_aspect_ratio && src_width > 0 && src_height > 0) {
-		double src_ratio = (double)src_width / (double)src_height;
-		double dst_ratio = (double)w / (double)h;
-		if (src_ratio < dst_ratio) {
-			w = (int)((double)h * src_ratio + 15.0) & ~15;
-		} else {
-			h = (int)((double)w / src_ratio + 15.0) & ~15;
-		}
-		if (w < 16) {
-			w = 16;
-		}
-		if (h < 16) {
-			h = 16;
-		}
-	}
-
-	if (out_width != NULL) {
-		*out_width = w;
-	}
-	if (out_height != NULL) {
-		*out_height = h;
-	}
+	return (format >= FORMAT_XA && format <= FORMAT_ADP) ? 1 : 0;
 }
 
-static const psxavenc_stream_info_t *find_active_video_stream(
-	const psxavenc_options_t *opt,
-	const psxavenc_probe_t *probe)
-{
-	if (probe == NULL) {
-		return NULL;
-	}
-	if (opt != NULL && opt->video_stream_index >= 0) {
-		for (int i = 0; i < probe->num_streams; i++) {
-			if (probe->streams[i].index == opt->video_stream_index &&
-			    probe->streams[i].type == 2) {
-				return &probe->streams[i];
-			}
-		}
-		return NULL;
-	}
-	for (int i = 0; i < probe->num_streams; i++) {
-		if (probe->streams[i].type == 2) {
-			return &probe->streams[i];
-		}
-	}
-	return NULL;
+void psxavenc_default_options(int format, psxavenc_options_t *opts) {
+	if (!opts) return;
+	memset(opts, 0, sizeof(*opts));
+	opts->format = format;
+	opts->bs_codec = BS_CODEC_V2;
+	opts->audio_frequency = (format == FORMAT_SPU || format == FORMAT_VAG || format == FORMAT_SPUI || format == FORMAT_VAGI) ? 44100 : 37800;
+	opts->audio_channels = (format == FORMAT_SPU || format == FORMAT_VAG) ? 1 : 2;
+	opts->audio_bit_depth = 4;
+	opts->xa_file = 1;
+	opts->xa_channel = 0;
+	opts->audio_interleave = (format == FORMAT_SPUI || format == FORMAT_VAGI) ? 2048 : 0;
+	opts->audio_loop_ms = -1;
+	opts->video_width = 320;
+	opts->video_height = 240;
+	opts->fps_num = 15;
+	opts->fps_den = 1;
+	opts->cd_speed = 2;
+	opts->str_video_id = 0x8001;
+	opts->str_audio_id = 0;
+	opts->alignment = (format == FORMAT_SBS) ? 65536 : ((format == FORMAT_SPUI || format == FORMAT_VAGI) ? 2048 : 16);
+	opts->flags = FLAG_QUIET | FLAG_HIDE_PROGRESS;
+	opts->preferred_audio_stream = -1;
+	opts->preferred_video_stream = -1;
+	snprintf(opts->output_name, sizeof(opts->output_name), "output.%s", psxavenc_format_name(format));
 }
 
-static const psxavenc_stream_info_t *find_active_audio_stream(
-	const psxavenc_options_t *opt,
-	const psxavenc_probe_t *probe)
-{
-	if (probe == NULL) {
-		return NULL;
-	}
-	if (opt != NULL && opt->audio_stream_index >= 0) {
-		for (int i = 0; i < probe->num_streams; i++) {
-			if (probe->streams[i].index == opt->audio_stream_index &&
-			    probe->streams[i].type == 1) {
-				return &probe->streams[i];
-			}
-		}
-		return NULL;
-	}
-	for (int i = 0; i < probe->num_streams; i++) {
-		if (probe->streams[i].type == 1) {
-			return &probe->streams[i];
-		}
-	}
-	return NULL;
+void psxavenc_default_convert_options(psxavenc_convert_options_t *opts) {
+	if (!opts) return;
+	memset(opts, 0, sizeof(*opts));
+	opts->psx_format = -1;
+	snprintf(opts->output_container, sizeof(opts->output_container), "mp4");
+	snprintf(opts->video_codec, sizeof(opts->video_codec), "mpeg4");
+	snprintf(opts->audio_codec, sizeof(opts->audio_codec), "aac");
+	opts->extract_mode = 0;
+	opts->target_fps_den = 1;
+	opts->quality_level = 5;
+	opts->audio_bitrate_kbps = 128;
+	opts->video_bitrate_kbps = 0;
+	opts->selected_xa_channel = -1;
+	opts->selected_str_id = -1;
+	opts->fallback_sample_rate = 44100;
+	opts->fallback_channels = 2;
+	opts->fallback_interleave = 2048;
+	opts->fallback_width = 320;
+	opts->fallback_height = 240;
+	opts->fallback_sbs_align = 65536;
+	snprintf(opts->output_name, sizeof(opts->output_name), "converted.mp4");
 }
 
-psxavenc_status_t psxavenc_validate(
-	const psxavenc_options_t *opt,
-	const psxavenc_probe_t *probe_or_null,
-	psxavenc_plan_t *out,
-	psxavenc_error_t *err)
-{
-	if (opt == NULL) {
-		psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "validate", -1, -1, 0, 0,
-		                   "Options pointer must not be NULL");
+static bool is_video_format(int format) {
+	return format == FORMAT_STR || format == FORMAT_STRCD || format == FORMAT_STRV || format == FORMAT_SBS || format == FORMAT_STRSPU;
+}
+
+static bool is_audio_format(int format) {
+	return format == FORMAT_XA || format == FORMAT_XACD || format == FORMAT_ADP ||
+	       format == FORMAT_SPU || format == FORMAT_VAG || format == FORMAT_SPUI || format == FORMAT_VAGI ||
+	       format == FORMAT_STR || format == FORMAT_STRCD;
+}
+
+psxavenc_status_t psxavenc_compute_plan(const psxavenc_options_t *opts, int has_video, int has_audio,
+                                        psxavenc_plan_t *out_plan, psxavenc_error_t *err) {
+	psxavenc_error_clear(err);
+	if (!opts || !out_plan) {
+		psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "plan", -1, -1, 0, 0, "Null options or plan pointer");
 		return PSXAVENC_INVALID_ARGUMENT;
 	}
-	if (out != NULL) {
-		memset(out, 0, sizeof(*out));
+	memset(out_plan, 0, sizeof(*out_plan));
+
+	if (opts->format == FORMAT_STRSPU) {
+		psxavenc_error_set(err, PSXAVENC_UNSUPPORTED_FEATURE, "plan", -1, -1, 0, 0,
+		                   "STRSPU is unimplemented in upstream John-Spier/psxavenc-adp (use STRV for video-only)");
+		return PSXAVENC_UNSUPPORTED_FEATURE;
 	}
-
-	if (opt->format < 0 || opt->format >= 9) {
-		psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "validate", -1, -1, 0, 0,
-		                   "Invalid format");
-		return PSXAVENC_INVALID_ARGUMENT;
-	}
-
-	const int fmt = opt->format;
-	const bool is_xa = (fmt == 0 || fmt == 1);
-	const bool is_spu_mono = (fmt == 2 || fmt == 4);
-	const bool is_spu_interleaved = (fmt == 3 || fmt == 5);
-	const bool is_spu_any = is_spu_mono || is_spu_interleaved;
-	const bool is_str = (fmt == 6 || fmt == 7);
-	const bool is_sbs = (fmt == 8);
-	const bool uses_xa = is_xa || is_str;
-	const bool uses_audio = !is_sbs;
-	const bool uses_video = is_str || is_sbs;
-
-	if (opt->file_number < 0 || opt->file_number > 0xFF) {
-		psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "validate", -1, -1, 0, 0,
-		                   "Invalid file number: %d (must be between 0 and 255)", opt->file_number);
+	if (opts->format < FORMAT_XA || opts->format > FORMAT_ADP) {
+		psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "plan", -1, -1, 0, 0, "Invalid output format: %d", opts->format);
 		return PSXAVENC_INVALID_ARGUMENT;
 	}
 
-	if (opt->channel_number < 0 || opt->channel_number > 0x1F) {
-		psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "validate", -1, -1, 0, 0,
-		                   "Invalid channel number: %d (must be between 0 and 31)", opt->channel_number);
-		return PSXAVENC_INVALID_ARGUMENT;
-	}
+	out_plan->format = opts->format;
+	out_plan->bs_codec = opts->bs_codec;
+	out_plan->supported = 1;
+	out_plan->has_video = is_video_format(opts->format) ? (has_video ? 1 : 0) : 0;
+	out_plan->has_audio = is_audio_format(opts->format) ? (has_audio ? 1 : 0) : 0;
 
-	if (uses_audio) {
-		if (uses_xa) {
-			if (opt->frequency != PSX_AUDIO_XA_FREQ_SINGLE && opt->frequency != PSX_AUDIO_XA_FREQ_DOUBLE) {
-				psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "validate", -1, -1, 0, 0,
-				                   "Invalid sample rate: %d Hz (must be 18900 or 37800 Hz)", opt->frequency);
-				return PSXAVENC_INVALID_ARGUMENT;
-			}
-			if (opt->bits_per_sample != 4 && opt->bits_per_sample != 8) {
-				/* ANDROID-PORT: Fixed upstream U18 bug that printed frequency instead of bits_per_sample [U18] */
-				psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "validate", -1, -1, 0, 0,
-				                   "Invalid bit depth: %d (must be 4 or 8)", opt->bits_per_sample);
-				return PSXAVENC_INVALID_ARGUMENT;
-			}
-			if (opt->channels < 1 || opt->channels > 2) {
-				psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "validate", -1, -1, 0, 0,
-				                   "Invalid number of channels: %d (must be 1 or 2)", opt->channels);
-				return PSXAVENC_INVALID_ARGUMENT;
-			}
-		} else if (is_spu_any) {
-			/* ANDROID-PORT: Require positive frequency for SPU/VAG to prevent division by zero [N9] */
-			if (opt->frequency <= 0) {
-				psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "validate", -1, -1, 0, 0,
-				                   "Invalid sample rate: %d Hz (must be greater than 0)", opt->frequency);
-				return PSXAVENC_INVALID_ARGUMENT;
-			}
-			if (opt->bits_per_sample != 4) {
-				psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "validate", -1, -1, 0, 0,
-				                   "Invalid bit depth: %d (must be 4 for SPU/VAG formats)", opt->bits_per_sample);
-				return PSXAVENC_INVALID_ARGUMENT;
-			}
-			if (is_spu_mono && opt->channels != 1) {
-				psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "validate", -1, -1, 0, 0,
-				                   "Invalid number of channels: %d (must be 1 for mono SPU/VAG)", opt->channels);
-				return PSXAVENC_INVALID_ARGUMENT;
-			}
-			if (is_spu_interleaved && (opt->channels < 1 || opt->channels > 24)) {
-				psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "validate", -1, -1, 0, 0,
-				                   "Invalid number of channels: %d (must be between 1 and 24)", opt->channels);
-				return PSXAVENC_INVALID_ARGUMENT;
-			}
-		}
-	}
-
-	if (opt->loop && !is_spu_any) {
-		psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "validate", -1, -1, 0, 0,
-		                   "Loop flag (-L) is valid for SPU/VAG formats only");
-		return PSXAVENC_INVALID_ARGUMENT;
-	}
-
-	int rounded_interleave = round_up_16(opt->interleave);
-	if (is_spu_interleaved && rounded_interleave < 16) {
-		psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "validate", -1, -1, 0, 0,
-		                   "Interleave size (-i) must be at least 16 bytes for %s", k_format_names[fmt]);
-		return PSXAVENC_INVALID_ARGUMENT;
-	}
-	if (is_spu_mono && opt->interleave > 0) {
-		psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "validate", -1, -1, 0, 0,
-		                   "Interleave size (-i) cannot be specified for mono %s", k_format_names[fmt]);
-		return PSXAVENC_INVALID_ARGUMENT;
-	}
-
-	if (is_sbs && opt->alignment < 256) {
-		psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "validate", -1, -1, 0, 0,
-		                   "Invalid frame alignment/size: %d (must be at least 256 bytes for sbs2)", opt->alignment);
-		return PSXAVENC_INVALID_ARGUMENT;
-	}
-	if (is_spu_interleaved && opt->alignment < 1) {
-		psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "validate", -1, -1, 0, 0,
-		                   "Invalid alignment: %d (must be at least 1 byte)", opt->alignment);
-		return PSXAVENC_INVALID_ARGUMENT;
-	}
-
-	int box_w = round_up_16(opt->video_width);
-	int box_h = round_up_16(opt->video_height);
-	if (uses_video) {
-		if (box_w < 16 || box_w > 1280 || box_h < 16 || box_h > 768) {
-			psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "validate", -1, -1, 0, 0,
-			                   "Invalid video size: %dx%d (rounded width 16..1280, height 16..768)", box_w, box_h);
+	if (is_video_format(opts->format)) {
+		if (opts->bs_codec < BS_CODEC_V2 || opts->bs_codec > BS_CODEC_V3DC) {
+			psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "plan", -1, -1, 0, 0, "Invalid BS codec: %d", opts->bs_codec);
 			return PSXAVENC_INVALID_ARGUMENT;
 		}
-		if (opt->video_fps_den == 0) {
-			psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "validate", -1, -1, 0, 0,
-			                   "Invalid frame rate denominator: 0");
+		if (opts->video_width < 16 || opts->video_width > 640 || (opts->video_width % 16) != 0 ||
+		    opts->video_height < 16 || opts->video_height > 512 || (opts->video_height % 16) != 0) {
+			psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "plan", -1, -1, 0, 0,
+			                   "Video dimensions must be multiples of 16 in 16..640 x 16..512 (got %dx%d)",
+			                   opts->video_width, opts->video_height);
 			return PSXAVENC_INVALID_ARGUMENT;
 		}
-		if (opt->video_fps_den < 0 || opt->video_fps_num <= 0) {
-			psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "validate", -1, -1, 0, 0,
-			                   "Invalid frame rate: %d/%d", opt->video_fps_num, opt->video_fps_den);
+		if (opts->fps_num < 1 || opts->fps_den < 1 || ((double)opts->fps_num / (double)opts->fps_den) > 60.0 ||
+		    ((double)opts->fps_num / (double)opts->fps_den) < 1.0) {
+			psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "plan", -1, -1, 0, 0, "FPS must be between 1 and 60");
 			return PSXAVENC_INVALID_ARGUMENT;
 		}
-		int fps_int = opt->video_fps_num / opt->video_fps_den;
-		if (fps_int < 1 || fps_int > 30) {
-			psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "validate", -1, -1, 0, 0,
-			                   "Invalid frame rate: %d/%d (integer part must be between 1 and 30)",
-			                   opt->video_fps_num, opt->video_fps_den);
+		if (opts->cd_speed != 1 && opts->cd_speed != 2) {
+			psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "plan", -1, -1, 0, 0, "CD speed must be 1 or 2");
 			return PSXAVENC_INVALID_ARGUMENT;
 		}
 	}
 
-	if (is_str && opt->cd_speed != 1 && opt->cd_speed != 2) {
-		psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "validate", -1, -1, 0, 0,
-		                   "Invalid CD speed: %d (must be 1 or 2)", opt->cd_speed);
-		return PSXAVENC_INVALID_ARGUMENT;
-	}
-
-	if (probe_or_null != NULL) {
-		if (!probe_or_null->format_supported[fmt]) {
-			const char *reason = probe_or_null->format_reason[fmt][0]
-				? probe_or_null->format_reason[fmt]
-				: "Input streams are incompatible with the selected output format";
-			psxavenc_status_t st = PSXAVENC_INPUT_UNSUPPORTED;
-			if (strstr(reason, "no video") != NULL || strstr(reason, "no audio") != NULL) {
-				st = PSXAVENC_NO_STREAM;
-			} else if (strstr(reason, "single ") != NULL) {
-				st = PSXAVENC_MULTIPLE_STREAMS;
-			}
-			psxavenc_error_set(err, st, "validate_probe", -1, -1, 0, 0, "%s", reason);
-			return st;
+	if (opts->format == FORMAT_XA || opts->format == FORMAT_XACD || opts->format == FORMAT_ADP ||
+	    ((opts->format == FORMAT_STR || opts->format == FORMAT_STRCD) && has_audio)) {
+		if (opts->audio_frequency != 18900 && opts->audio_frequency != 37800) {
+			psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "plan", -1, -1, 0, 0,
+			                   "XA/ADP sample rate must be 18900 or 37800 Hz (got %d)", opts->audio_frequency);
+			return PSXAVENC_INVALID_ARGUMENT;
+		}
+		if (opts->audio_channels != 1 && opts->audio_channels != 2) {
+			psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "plan", -1, -1, 0, 0, "XA/ADP channels must be 1 or 2");
+			return PSXAVENC_INVALID_ARGUMENT;
+		}
+		if (opts->audio_bit_depth != 4 && opts->audio_bit_depth != 8) {
+			psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "plan", -1, -1, 0, 0, "XA/ADP bit depth must be 4 or 8");
+			return PSXAVENC_INVALID_ARGUMENT;
 		}
 	}
 
-	if (out != NULL) {
-		int src_w = 0;
-		int src_h = 0;
-		const psxavenc_stream_info_t *vstream = find_active_video_stream(opt, probe_or_null);
-		if (vstream != NULL) {
-			src_w = vstream->width;
-			src_h = vstream->height;
+	if (opts->format == FORMAT_SPU || opts->format == FORMAT_VAG || opts->format == FORMAT_SPUI || opts->format == FORMAT_VAGI) {
+		if (opts->audio_frequency < 1000 || opts->audio_frequency > 48000) {
+			psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "plan", -1, -1, 0, 0, "SPU/VAG sample rate out of range");
+			return PSXAVENC_INVALID_ARGUMENT;
 		}
-		psxavenc_compute_video_dimensions(
-			src_w, src_h,
-			box_w > 0 ? box_w : 320,
-			box_h > 0 ? box_h : 240,
-			opt->ignore_aspect_ratio,
-			&out->final_width,
-			&out->final_height
-		);
-		out->rounded_interleave = is_spu_interleaved ? rounded_interleave : 0;
-		out->effective_frequency = uses_audio ? opt->frequency : 0;
-		out->effective_channels = uses_audio ? (is_spu_mono ? 1 : opt->channels) : 0;
-		out->fps_num = uses_video ? opt->video_fps_num : 0;
-		out->fps_den = uses_video ? opt->video_fps_den : 0;
-
-		const psxavenc_stream_info_t *astream = find_active_audio_stream(opt, probe_or_null);
-		if (is_sbs) {
-			out->audio_interleave_num = 0;
-			out->video_interleave_num = 1;
-			out->interleave_den = 1;
-			snprintf(out->interleave_label, sizeof(out->interleave_label), "video only");
-		} else if (is_str) {
-			bool has_audio = (probe_or_null == NULL) || (astream != NULL);
-			if (!has_audio) {
-				out->audio_interleave_num = 0;
-				out->video_interleave_num = 1;
-				out->interleave_den = 1;
-				snprintf(out->interleave_label, sizeof(out->interleave_label), "video only");
-			} else if (opt->time_proportional_audio) {
-				out->audio_interleave_num = 0;
-				out->video_interleave_num = 0;
-				out->interleave_den = 0;
-				snprintf(out->interleave_label, sizeof(out->interleave_label), "time-proportional (N19)");
-			} else {
-				psx_audio_xa_settings_t xas;
-				memset(&xas, 0, sizeof(xas));
-				xas.bits_per_sample = opt->bits_per_sample;
-				xas.frequency = opt->frequency;
-				xas.stereo = (opt->channels == 2);
-				xas.format = (fmt == 6) ? PSX_AUDIO_XA_FORMAT_XA : PSX_AUDIO_XA_FORMAT_XACD;
-				int den = (int)psx_audio_xa_get_sector_interleave(xas) * opt->cd_speed;
-				if (den < 2) {
-					den = 2;
-				}
-				out->audio_interleave_num = 1;
-				out->video_interleave_num = den - 1;
-				out->interleave_den = den;
-				snprintf(out->interleave_label, sizeof(out->interleave_label),
-				         "1/%d audio, %d/%d video", den, den - 1, den);
+		if (opts->format == FORMAT_SPU || opts->format == FORMAT_VAG) {
+			if (opts->audio_channels != 1) {
+				psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "plan", -1, -1, 0, 0,
+				                   "SPU/VAG must be mono (use SPUI/VAGI for multi-channel)");
+				return PSXAVENC_INVALID_ARGUMENT;
 			}
-		} else {
-			out->audio_interleave_num = 1;
-			out->video_interleave_num = 0;
-			out->interleave_den = 1;
-			snprintf(out->interleave_label, sizeof(out->interleave_label), "audio only");
+		} else if (opts->audio_interleave < 16 || (opts->audio_interleave % 16) != 0) {
+			psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "plan", -1, -1, 0, 0,
+			                   "SPUI/VAGI interleave must be a multiple of 16 bytes");
+			return PSXAVENC_INVALID_ARGUMENT;
 		}
-
-		char buf[64];
-		out->equivalent_cmdline[0] = '\0';
-		append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), "psxavenc");
-		append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), "-t");
-		append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), k_format_names[fmt]);
-
-		if (opt->quiet) {
-			append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), "-q");
-		}
-		if (uses_xa) {
-			snprintf(buf, sizeof(buf), "%d", opt->file_number);
-			append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), "-F");
-			append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), buf);
-
-			snprintf(buf, sizeof(buf), "%d", opt->channel_number);
-			append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), "-C");
-			append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), buf);
-
-			snprintf(buf, sizeof(buf), "%d", opt->bits_per_sample);
-			append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), "-b");
-			append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), buf);
-		}
-		if (uses_audio) {
-			snprintf(buf, sizeof(buf), "%d", opt->frequency);
-			append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), "-f");
-			append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), buf);
-
-			if (!is_spu_mono) {
-				snprintf(buf, sizeof(buf), "%d", opt->channels);
-				append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), "-c");
-				append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), buf);
-			}
-		}
-		if (is_spu_any && opt->loop) {
-			append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), "-L");
-		}
-		if (is_spu_interleaved) {
-			snprintf(buf, sizeof(buf), "%d", rounded_interleave);
-			append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), "-i");
-			append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), buf);
-
-			snprintf(buf, sizeof(buf), "%d", opt->alignment);
-			append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), "-a");
-			append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), buf);
-		}
-		if (uses_audio && opt->swresample_options[0] != '\0') {
-			append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), "-R");
-			append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), opt->swresample_options);
-		}
-		if (uses_video) {
-			snprintf(buf, sizeof(buf), "%dx%d", box_w, box_h);
-			append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), "-s");
-			append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), buf);
-
-			if (opt->ignore_aspect_ratio) {
-				append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), "-I");
-			}
-			if (opt->video_fps_den == 1) {
-				snprintf(buf, sizeof(buf), "%d", opt->video_fps_num);
-			} else {
-				snprintf(buf, sizeof(buf), "%d/%d", opt->video_fps_num, opt->video_fps_den);
-			}
-			append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), "-r");
-			append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), buf);
-
-			if (opt->swscale_options[0] != '\0') {
-				append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), "-S");
-				append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), opt->swscale_options);
-			}
-		}
-		if (is_str) {
-			snprintf(buf, sizeof(buf), "%d", opt->cd_speed);
-			append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), "-x");
-			append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), buf);
-			if (opt->time_proportional_audio) {
-				append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), "-P");
-			}
-		}
-		if (is_sbs) {
-			snprintf(buf, sizeof(buf), "%d", opt->alignment);
-			append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), "-a");
-			append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), buf);
-		}
-		append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), "<input>");
-		append_shell_quoted(out->equivalent_cmdline, sizeof(out->equivalent_cmdline), "<output>");
 	}
 
-	if (err != NULL) {
-		memset(err, 0, sizeof(*err));
-		err->frame_index = -1;
-		err->sector_index = -1;
+	out_plan->video_width = opts->video_width;
+	out_plan->video_height = opts->video_height;
+	out_plan->fps_num = opts->fps_num;
+	out_plan->fps_den = opts->fps_den;
+	out_plan->cd_speed = opts->cd_speed;
+	out_plan->audio_frequency = opts->audio_frequency;
+	out_plan->audio_channels = opts->audio_channels;
+	out_plan->audio_bit_depth = opts->audio_bit_depth;
+	out_plan->alignment = opts->alignment > 0 ? opts->alignment : 16;
+
+	psx_audio_xa_settings_t xa;
+	memset(&xa, 0, sizeof(xa));
+	xa.frequency = opts->audio_frequency;
+	xa.stereo = (opts->audio_channels == 2);
+	xa.bits_per_sample = opts->audio_bit_depth;
+	xa.file_number = opts->xa_file;
+	xa.channel_number = opts->xa_channel;
+	xa.format = (opts->format == FORMAT_XACD || opts->format == FORMAT_STRCD) ? PSX_AUDIO_XA_FORMAT_XACD :
+	            (opts->format == FORMAT_ADP ? PSX_AUDIO_XA_FORMAT_ADP : PSX_AUDIO_XA_FORMAT_XA);
+
+	switch (opts->format) {
+		case FORMAT_XA: out_plan->sector_size = 2336; break;
+		case FORMAT_XACD: out_plan->sector_size = 2352; break;
+		case FORMAT_ADP: out_plan->sector_size = 2324; break;
+		case FORMAT_STR: out_plan->sector_size = 2336; break;
+		case FORMAT_STRCD: out_plan->sector_size = 2352; break;
+		case FORMAT_STRV: out_plan->sector_size = 2048; break;
+		case FORMAT_SBS: out_plan->sector_size = out_plan->alignment; break;
+		default: out_plan->sector_size = 16; break;
 	}
+
+	if ((opts->format == FORMAT_STR || opts->format == FORMAT_STRCD) && has_audio) {
+		int ilv = (int)psx_audio_xa_get_sector_interleave(xa) * opts->cd_speed;
+		out_plan->interleave = ilv;
+		out_plan->audio_sectors_per_block = 1;
+		out_plan->video_sectors_per_block = ilv - 1;
+		out_plan->frame_sector_budget = (double)(75 * opts->cd_speed * (ilv - 1) * opts->fps_den) /
+		                                (double)(ilv * opts->fps_num);
+	} else if (opts->format == FORMAT_STR || opts->format == FORMAT_STRCD || opts->format == FORMAT_STRV) {
+		out_plan->interleave = 1;
+		out_plan->audio_sectors_per_block = 0;
+		out_plan->video_sectors_per_block = 1;
+		out_plan->frame_sector_budget = (double)(75 * opts->cd_speed * opts->fps_den) / (double)opts->fps_num;
+	} else if (opts->format == FORMAT_SPUI || opts->format == FORMAT_VAGI) {
+		out_plan->interleave = opts->audio_interleave;
+	}
+
+	snprintf(out_plan->summary, sizeof(out_plan->summary),
+	         "%s | %dB/sec | %s",
+	         psxavenc_format_name(opts->format),
+	         out_plan->sector_size,
+	         is_video_format(opts->format) ? psxavenc_bs_codec_name(opts->bs_codec) : "ADPCM");
+
+	// Equivalent upstream CLI command line
+	char cmd[512];
+	int pos = snprintf(cmd, sizeof(cmd), "psxavenc -t %s", psxavenc_format_name(opts->format));
+	if (is_video_format(opts->format) && pos < (int)sizeof(cmd)) {
+		pos += snprintf(cmd + pos, sizeof(cmd) - (size_t)pos, " -v %s -s %dx%d -r %d/%d -x %d",
+		                psxavenc_bs_codec_name(opts->bs_codec),
+		                opts->video_width, opts->video_height,
+		                opts->fps_num, opts->fps_den, opts->cd_speed);
+		if (opts->str_video_id != 0x8001 && pos < (int)sizeof(cmd)) {
+			pos += snprintf(cmd + pos, sizeof(cmd) - (size_t)pos, " -T 0x%04X", opts->str_video_id);
+		}
+		if ((opts->flags & FLAG_STR_TRAILING_AUDIO) && pos < (int)sizeof(cmd)) {
+			pos += snprintf(cmd + pos, sizeof(cmd) - (size_t)pos, " -X");
+		}
+	}
+	if (is_audio_format(opts->format) && pos < (int)sizeof(cmd)) {
+		pos += snprintf(cmd + pos, sizeof(cmd) - (size_t)pos, " -f %d -c %d",
+		                opts->audio_frequency, opts->audio_channels);
+		if (opts->format == FORMAT_XA || opts->format == FORMAT_XACD || opts->format == FORMAT_ADP ||
+		    opts->format == FORMAT_STR || opts->format == FORMAT_STRCD) {
+			pos += snprintf(cmd + pos, sizeof(cmd) - (size_t)pos, " -b %d", opts->audio_bit_depth);
+		}
+		if (opts->format == FORMAT_XA || opts->format == FORMAT_XACD ||
+		    opts->format == FORMAT_STR || opts->format == FORMAT_STRCD) {
+			pos += snprintf(cmd + pos, sizeof(cmd) - (size_t)pos, " -F %d -C %d", opts->xa_file, opts->xa_channel);
+		}
+		if ((opts->format == FORMAT_SPUI || opts->format == FORMAT_VAGI) && pos < (int)sizeof(cmd)) {
+			pos += snprintf(cmd + pos, sizeof(cmd) - (size_t)pos, " -i %d", opts->audio_interleave);
+		}
+		if (opts->audio_loop_ms >= 0 && pos < (int)sizeof(cmd)) {
+			pos += snprintf(cmd + pos, sizeof(cmd) - (size_t)pos, " -l %d", opts->audio_loop_ms);
+		}
+		if ((opts->flags & FLAG_SPU_NO_LEADING_DUMMY) && pos < (int)sizeof(cmd)) {
+			pos += snprintf(cmd + pos, sizeof(cmd) - (size_t)pos, " -D");
+		}
+	}
+	if (opts->alignment > 0 && opts->alignment != 16 && pos < (int)sizeof(cmd)) {
+		pos += snprintf(cmd + pos, sizeof(cmd) - (size_t)pos, " -a %d", opts->alignment);
+	}
+	snprintf(cmd + pos, sizeof(cmd) - (size_t)pos, " input %s", opts->output_name[0] ? opts->output_name : "output");
+	snprintf(out_plan->equivalent_cmdline, sizeof(out_plan->equivalent_cmdline), "%s", cmd);
+
 	return PSXAVENC_OK;
 }

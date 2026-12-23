@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export PATH="${PATH}:/usr/games"
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+PS1_DIR="${ROOT_DIR}/tests/ps1-emulator"
+CACHE_DIR="${PS1_DIR}/.cache"
+OPENBIOS_PATH="${CACHE_DIR}/openbios.bin"
+PCSX_APPDIR="${CACHE_DIR}/pcsx-redux"
+
+mkdir -p "${CACHE_DIR}"
+
+SUDO=""
+if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then
+  SUDO="sudo"
+fi
+
+MISSING_PKGS=()
+command -v mednafen >/dev/null 2>&1 || MISSING_PKGS+=(mednafen)
+command -v xvfb-run >/dev/null 2>&1 || MISSING_PKGS+=(xvfb)
+command -v ffmpeg >/dev/null 2>&1 || MISSING_PKGS+=(ffmpeg)
+command -v mipsel-linux-gnu-gcc >/dev/null 2>&1 || MISSING_PKGS+=(gcc-mipsel-linux-gnu)
+command -v make >/dev/null 2>&1 || MISSING_PKGS+=(make)
+command -v python3 >/dev/null 2>&1 || MISSING_PKGS+=(python3)
+command -v curl >/dev/null 2>&1 || MISSING_PKGS+=(curl)
+command -v unzip >/dev/null 2>&1 || MISSING_PKGS+=(unzip)
+command -v glxinfo >/dev/null 2>&1 || MISSING_PKGS+=(mesa-utils libgl1-mesa-dri)
+pkg-config --exists libavformat libavcodec libavutil libswresample libswscale >/dev/null 2>&1 || \
+  MISSING_PKGS+=(pkg-config libavformat-dev libavcodec-dev libavutil-dev libswresample-dev libswscale-dev)
+
+if [ "${#MISSING_PKGS[@]}" -gt 0 ]; then
+  echo "Installing missing PS1 emulator/toolchain dependencies: ${MISSING_PKGS[*]}"
+  ${SUDO} apt-get update -qq
+  DEBIAN_FRONTEND=noninteractive ${SUDO} apt-get install -y -qq "${MISSING_PKGS[@]}"
+fi
+
+echo "Verified Mednafen: $(command -v mednafen)"
+mednafen --version 2>/dev/null | head -n 2 || true
+echo "Verified MIPS cross-compiler: $(mipsel-linux-gnu-gcc --version | head -n 1)"
+echo "Verified FFmpeg: $(ffmpeg -version | head -n 1)"
+
+# Obtain official MIT-licensed PCSX-Redux OpenBIOS (never copyrighted Sony BIOS)
+GLIBC_VER="$(ldd --version 2>/dev/null | head -n 1 | grep -oE '[0-9]+\.[0-9]+$' || echo '0.0')"
+echo "Detected host glibc: ${GLIBC_VER}"
+
+NEED_PCSX_EXTRACT=0
+if [ ! -f "${OPENBIOS_PATH}" ] || [ "$(wc -c < "${OPENBIOS_PATH}")" -ne 524288 ]; then
+  if [ -f "/tmp/pcsx-redux-test/squashfs-root/usr/share/pcsx-redux/resources/openbios.bin" ]; then
+    cp "/tmp/pcsx-redux-test/squashfs-root/usr/share/pcsx-redux/resources/openbios.bin" "${OPENBIOS_PATH}"
+  else
+    NEED_PCSX_EXTRACT=1
+  fi
+fi
+
+# Also prepare extracted PCSX-Redux AppImage if host glibc >= 2.38 (e.g., Ubuntu 24.04 CI runners)
+GLIBC_OK="$(python3 -c '
+v = tuple(int(x) for x in "'"${GLIBC_VER}"'".split(".")[:2])
+print(1 if v >= (2, 38) else 0)
+')"
+if [ "${GLIBC_OK}" -eq 1 ] && [ ! -x "${PCSX_APPDIR}/AppRun" ]; then
+  NEED_PCSX_EXTRACT=1
+fi
+
+if [ "${NEED_PCSX_EXTRACT}" -eq 1 ]; then
+  echo "Fetching official PCSX-Redux dev-linux-x64 package (for MIT OpenBIOS / emulator)..."
+  TMP_WORK="$(mktemp -d)"
+  trap 'rm -rf "${TMP_WORK}"' EXIT
+  MANIFEST_URL="https://distrib.app/storage/manifests/pcsx-redux/dev-linux-x64/manifest.json"
+  DL_URL="$(python3 -c '
+import json, urllib.request
+data = json.loads(urllib.request.urlopen("'"${MANIFEST_URL}"'", timeout=30).read().decode())
+# Pick latest build item
+items = data if isinstance(data, list) else data.get("builds", data.get("items", []))
+item = items[-1] if items else {}
+url = item.get("url") or item.get("downloadUrl") or ""
+if not url and "hash" in item:
+    url = "https://distrib.app/storage/files/" + item["hash"]
+if not url:
+    # Fallback pinned build 1147 package path
+    url = "https://distrib.app/api/v1/artifacts/pcsx-redux/dev-linux-x64/latest"
+print(url)
+' 2>/dev/null || true)"
+
+  if [ -z "${DL_URL}" ]; then
+    DL_URL="https://distrib.app/api/v1/artifacts/pcsx-redux/dev-linux-x64/latest"
+  fi
+  echo "Downloading ${DL_URL} ..."
+  curl -fsSL "${DL_URL}" -o "${TMP_WORK}/pcsx-redux.zip"
+  unzip -q -o "${TMP_WORK}/pcsx-redux.zip" -d "${TMP_WORK}"
+  APPIMAGE="$(find "${TMP_WORK}" -maxdepth 2 -name '*PCSX-Redux*.AppImage' | head -n 1)"
+  if [ -z "${APPIMAGE}" ]; then
+    echo "ERROR: PCSX-Redux AppImage not found inside downloaded archive" >&2
+    exit 1
+  fi
+  chmod +x "${APPIMAGE}"
+  (cd "${TMP_WORK}" && "${APPIMAGE}" --appimage-extract >/dev/null 2>&1)
+  EXTRACTED_OPENBIOS="$(find "${TMP_WORK}/squashfs-root" -name 'openbios.bin' | head -n 1)"
+  if [ -z "${EXTRACTED_OPENBIOS}" ]; then
+    echo "ERROR: openbios.bin not found inside PCSX-Redux AppImage" >&2
+    exit 1
+  fi
+  cp "${EXTRACTED_OPENBIOS}" "${OPENBIOS_PATH}"
+  if [ "${GLIBC_OK}" -eq 1 ]; then
+    rm -rf "${PCSX_APPDIR}"
+    mv "${TMP_WORK}/squashfs-root" "${PCSX_APPDIR}"
+  fi
+fi
+
+if [ ! -f "${OPENBIOS_PATH}" ] || [ "$(wc -c < "${OPENBIOS_PATH}")" -ne 524288 ]; then
+  echo "ERROR: OpenBIOS missing or invalid at ${OPENBIOS_PATH}" >&2
+  exit 1
+fi
+
+echo "OpenBIOS ready: ${OPENBIOS_PATH} ($(sha256sum "${OPENBIOS_PATH}" | awk '{print $1}'))"
+if [ -x "${PCSX_APPDIR}/AppRun" ]; then
+  echo "PCSX-Redux ready (glibc ${GLIBC_VER} >= 2.38): ${PCSX_APPDIR}/AppRun"
+else
+  echo "PCSX-Redux skipped on host (glibc ${GLIBC_VER} < 2.38 requires >= 2.38); using Mednafen + OpenBIOS."
+fi

@@ -1,0 +1,9 @@
+PS1 Emulator Playback Verification Summary
+=========================================
+Emulator Backend: Mednafen 1.29.0 + MIT OpenBIOS
+PCSX-Redux CLI: SKIPPED (host glibc < 2.38)
+HUD Telemetry Blocks Detected: 9 / 9
+MDEC Video Frame CRCs: early=0x22a34621 mid=0xd96d727b final=0x539c2ba (distinct=4)
+Audio Stream: 48000 Hz, 2 ch, 22.42 s, ~440Hz active windows=19 (max_rms=18559.6)
+STRCD Log Line: [STRCD] frames=13 crc=0xE65BAC16
+Overall Result: PASSED

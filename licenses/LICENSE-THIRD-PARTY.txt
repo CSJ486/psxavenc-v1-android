@@ -1,0 +1,48 @@
+PSX/PS1 Video Encoder & Converter - Third-Party Software & Notices
+====================================================================
+
+Application ID: com.csj486.psxencoderandroidv1
+Application License: Not yet specified (see LICENSE-APPLICATION.txt).
+
+1. Upstream Native Core: psxavenc-adp / libpsxav
+   - Repository: https://github.com/John-Spier/psxavenc-adp
+   - Pinned Commit: d014a2f322238f31ae46304f37f6dc69241372a6 (tag 0.3.2)
+   - License: zlib License (verbatim text in LICENSE-PSXAVENC.txt and
+     licenses/third-party/ZLIB-NOTICE.txt)
+   - Modifications for Android: Reentrant JNI execution guards, custom
+     AVIOContext file-descriptor I/O, checked buffer bounds, cancellation
+     hooks, and built-in PSX verifier & reverse decoder integration
+     (documented in app/src/main/cpp/psxavenc-adp/ with ANDROID-PORT markers).
+
+2. Multimedia Engine: FFmpeg 8.0.1 (n8.0.1)
+   - Source Tag / Commit: n8.0.1 (894da5ca7d742e4429ffb2af534fcda0103ef593)
+   - Homepage: https://ffmpeg.org/
+   - License: GNU Lesser General Public License v2.1 or later (LGPLv2.1+)
+   - Build Configuration: Static Android libraries per ABI built with
+     `--disable-gpl --disable-nonfree --disable-network`.
+   - External Codec Clarification: External optional libraries `libx264` (GPL),
+     `libmp3lame` (LGPL), and `libvpx` (BSD) are NOT compiled or bundled in
+     this LGPL 8.0.1 build. Only built-in FFmpeg LGPL encoders/decoders/muxers
+     are active.
+   - Full License Text & Build Info: LICENSE-FFMPEG.txt
+
+3. Android Jetpack, Kotlin & Compose Libraries (Bundled Runtime)
+   - androidx.core:core-ktx — Apache License 2.0
+   - androidx.appcompat:appcompat — Apache License 2.0
+   - androidx.activity:activity-ktx & activity-compose — Apache License 2.0
+   - androidx.constraintlayout:constraintlayout — Apache License 2.0
+   - androidx.lifecycle:lifecycle-* — Apache License 2.0
+   - androidx.compose.* (Material 3, UI, Icons) — Apache License 2.0
+   - org.jetbrains.kotlin & kotlinx-coroutines-* — Apache License 2.0
+   - Full Apache 2.0 text: licenses/third-party/APACHE-2.0.txt
+
+4. Build, Unit Test & Instrumentation Test Dependencies (NOT bundled in Release APK)
+   - JUnit 4 (junit:junit) — Eclipse Public License 1.0 (test only)
+   - Robolectric (org.robolectric:robolectric) — MIT License (unit test only)
+   - AndroidX Test & Espresso (androidx.test.*) — Apache License 2.0 (test only)
+
+5. Trademarks
+   "PlayStation" and "PS1" are registered trademarks or trademarks of Sony
+   Interactive Entertainment Inc. This application is an independent,
+   unofficial utility and is not affiliated with, endorsed by, or sponsored by
+   Sony Interactive Entertainment Inc.

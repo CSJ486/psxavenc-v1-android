@@ -1,16 +1,17 @@
 plugins {
   alias(libs.plugins.android.application)
+  alias(libs.plugins.kotlin.compose)
 }
 
 val supportedAbis = listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
-val ffmpegRoot = file("src/main/cpp/ffmpeg-android")
+val ffmpegRoot = file(System.getenv("FFMPEG_ROOT") ?: "${rootDir}/.build/ffmpeg")
 val hasAllFfmpegAbis = supportedAbis.all { abi ->
   file("$ffmpegRoot/$abi/lib/libavformat.a").exists()
 }
 val enableNativeBuild = hasAllFfmpegAbis || project.hasProperty("forceNativeBuild")
 
 android {
-  namespace = "com.example"
+  namespace = "com.csj486.psxencoderandroidv1"
   compileSdk = 36
 
   if (enableNativeBuild) {
@@ -18,14 +19,17 @@ android {
   }
 
   defaultConfig {
-    applicationId = "com.aistudio.psxvideoencoder.m8q4tv"
-    minSdk = 24
-    targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    applicationId = "com.csj486.psxencoderandroidv1"
+    minSdk = 23
+    targetSdk = 28
+    versionCode = 2
+    versionName = "2.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     buildConfigField("boolean", "NATIVE_BUILD_ENABLED", enableNativeBuild.toString())
+    buildConfigField("String", "UPSTREAM_REPO", "\"https://github.com/John-Spier/psxavenc-adp\"")
+    buildConfigField("String", "UPSTREAM_COMMIT", "\"d014a2f322238f31ae46304f37f6dc69241372a6\"")
+    buildConfigField("String", "FFMPEG_VERSION", "\"8.0.1\"")
 
     if (enableNativeBuild) {
       ndk {
@@ -35,7 +39,8 @@ android {
         cmake {
           arguments += listOf(
             "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
-            "-DPSXAVENC_UPSTREAM_COMMIT=510b11ba44725037ce0b8ab043819fab6b16a33c"
+            "-DFFMPEG_ROOT=${ffmpegRoot.absolutePath}",
+            "-DPSXAVENC_UPSTREAM_COMMIT=d014a2f322238f31ae46304f37f6dc69241372a6"
           )
           cFlags += listOf("-std=c11", "-O2", "-Werror=implicit-function-declaration")
         }
@@ -91,6 +96,7 @@ android {
   buildFeatures {
     viewBinding = true
     buildConfig = true
+    compose = true
   }
 
   if (enableNativeBuild) {
@@ -112,28 +118,49 @@ android {
     includeInApk = false
     includeInBundle = true
   }
+
+  lint {
+    // targetSdk = 28 is explicitly pinned for this project (sideload/legacy build, not Play Store).
+    disable += "ExpiredTargetSdkVersion"
+  }
 }
 
 dependencies {
   implementation(libs.androidx.core.ktx)
   implementation(libs.androidx.appcompat)
-  implementation(libs.google.material)
+  // Core Holo Dark screens use classic Views; AboutActivity uses Jetpack Compose Material 3.
   implementation(libs.androidx.activity.ktx)
+  implementation(libs.androidx.activity.compose)
+  implementation(platform(libs.androidx.compose.bom))
+  implementation(libs.androidx.compose.ui)
+  implementation(libs.androidx.compose.ui.graphics)
+  implementation(libs.androidx.compose.ui.tooling.preview)
+  implementation(libs.androidx.compose.material3)
+  implementation(libs.androidx.compose.material.icons.extended)
   implementation(libs.androidx.constraintlayout)
   implementation(libs.androidx.lifecycle.runtime.ktx)
+  implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.viewmodel.ktx)
+  implementation(libs.androidx.lifecycle.viewmodel.compose)
   implementation(libs.androidx.lifecycle.service)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
+
+  debugImplementation(libs.androidx.compose.ui.tooling)
+  debugImplementation(libs.androidx.compose.ui.test.manifest)
 
   testImplementation(libs.junit)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.robolectric)
+  testImplementation(platform(libs.androidx.compose.bom))
+  testImplementation(libs.androidx.compose.ui.test.junit4)
 
   androidTestImplementation(libs.androidx.junit)
   androidTestImplementation(libs.androidx.runner)
   androidTestImplementation(libs.androidx.espresso.core)
   androidTestImplementation(libs.kotlinx.coroutines.test)
+  androidTestImplementation(platform(libs.androidx.compose.bom))
+  androidTestImplementation(libs.androidx.compose.ui.test.junit4)
 }

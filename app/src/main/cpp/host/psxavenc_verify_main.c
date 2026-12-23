@@ -1,96 +1,55 @@
-/*
- * Copyright (c) 2026 PSX Video Encoder Android Port contributors
- * No license has been chosen yet for the Android wrapper code (see LICENSE-APP.txt).
- */
-
 #include "psxavenc_api.h"
 
-#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
-static const char *k_format_names[9] = {
-	"xa", "xacd",
-	"spu", "spui",
-	"vag", "vagi",
-	"str2", "str2cd",
-	"sbs2"
-};
-
-static const char *verdict_name(int v)
-{
-	switch (v) {
-	case PSXAVENC_VERIFY_PASS: return "PASS";
-	case PSXAVENC_VERIFY_PASS_WITH_WARNINGS: return "PASS WITH WARNINGS";
-	default: return "FAIL";
-	}
+static int parse_format_name(const char *s) {
+	if (strcmp(s, "xa") == 0) return 0;
+	if (strcmp(s, "xacd") == 0) return 1;
+	if (strcmp(s, "spu") == 0) return 2;
+	if (strcmp(s, "vag") == 0) return 3;
+	if (strcmp(s, "spui") == 0) return 4;
+	if (strcmp(s, "vagi") == 0) return 5;
+	if (strcmp(s, "str") == 0) return 6;
+	if (strcmp(s, "strcd") == 0) return 7;
+	if (strcmp(s, "strspu") == 0) return 8;
+	if (strcmp(s, "strv") == 0) return 9;
+	if (strcmp(s, "sbs") == 0) return 10;
+	if (strcmp(s, "adp") == 0) return 11;
+	return -1;
 }
 
-int main(int argc, char **argv)
-{
+int main(int argc, char **argv) {
 	if (argc < 3) {
-		fprintf(stderr, "Usage: %s <file> <xa|xacd|spu|spui|vag|vagi|str2|str2cd|sbs2> [expected_frames_encoded]\n", argv[0]);
+		fprintf(stderr, "Usage: %s <format> <file> [width height alignment]\n", argv[0]);
 		return 2;
 	}
-
-	int fmt = -1;
-	for (int i = 0; i < 9; i++) {
-		if (strcmp(argv[2], k_format_names[i]) == 0) {
-			fmt = i;
-			break;
-		}
-	}
-	if (fmt < 0) {
-		fprintf(stderr, "Invalid format: %s\n", argv[2]);
+	int format = parse_format_name(argv[1]);
+	if (format < 0) {
+		fprintf(stderr, "Unknown format: %s\n", argv[1]);
 		return 2;
 	}
+	int width = (argc >= 4) ? atoi(argv[3]) : 0;
+	int height = (argc >= 5) ? atoi(argv[4]) : 0;
+	int alignment = (argc >= 6) ? atoi(argv[5]) : 0;
 
-	int fd = open(argv[1], O_RDONLY);
+	int fd = open(argv[2], O_RDONLY);
 	if (fd < 0) {
-		fprintf(stderr, "Failed to open %s: %s\n", argv[1], strerror(errno));
-		return 1;
+		perror("open");
+		return 2;
 	}
-
-	psxavenc_verify_params_t params;
-	psxavenc_verify_params_init_defaults(&params, NULL, NULL);
-	if (argc >= 4) {
-		params.expected_frames_encoded = atoi(argv[3]);
-	}
-
-	psxavenc_verify_report_t rep;
+	psxavenc_verify_t rep;
 	psxavenc_error_t err;
-	psxavenc_status_t st = psxavenc_verify(fd, fmt, &params, &rep, &err);
+	psxavenc_status_t st = psxavenc_verify_fd(fd, format, width, height, alignment, 1, &rep, &err);
 	close(fd);
 
+	printf("%s\n", rep.summary);
 	if (st != PSXAVENC_OK) {
-		fprintf(stderr, "Verifier error (%s): %s\n", psxavenc_status_name(st), err.message);
+		fprintf(stderr, "Verify error: %s\n", err.message);
 		return 1;
 	}
-
-	printf("Verdict: %s\n", verdict_name(rep.verdict));
-	printf("Size: %lld bytes | Total sectors/blocks: %lld (audio=%lld, video=%lld, other=%lld)\n",
-	       (long long)rep.file_size_bytes, (long long)rep.total_sectors,
-	       (long long)rep.audio_sectors, (long long)rep.video_sectors, (long long)rep.other_sectors);
-	printf("Frames found: %d | EOF audio sectors: %d | Errors: %d | Warnings: %d\n",
-	       rep.frames_found, rep.eof_flagged_audio_sectors, rep.error_count, rep.warning_count);
-	if (rep.video_duration_sec > 0.0 || rep.audio_coverage_sec > 0.0) {
-		printf("Audio coverage: %.3f s vs video duration: %.3f s\n",
-		       rep.audio_coverage_sec, rep.video_duration_sec);
-	}
-	if (rep.structure_check_only) {
-		printf("Note: structure check only\n");
-	}
-	for (int i = 0; i < rep.issue_count; i++) {
-		const psxavenc_verify_issue_t *iss = &rep.issues[i];
-		printf("  [%s] sector=%lld offset=0x%llX: %s\n",
-		       iss->severity >= 2 ? "ERROR" : "WARN",
-		       (long long)iss->sector_index,
-		       (unsigned long long)iss->byte_offset,
-		       iss->message);
-	}
-
-	return (rep.verdict == PSXAVENC_VERIFY_FAIL) ? 1 : 0;
+	return rep.passed ? 0 : 1;
 }

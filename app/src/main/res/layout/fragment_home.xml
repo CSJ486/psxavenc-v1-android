@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/holo_bg">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="12dp">
+
+        <!-- Hero Panel -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="@drawable/holo_panel"
+            android:padding="12dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/home_welcome"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:textColor="@color/holo_text_primary" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/home_desc"
+                android:textSize="12sp"
+                android:textColor="@color/holo_text_secondary" />
+        </LinearLayout>
+
+        <!-- Quick Actions -->
+        <TextView
+            style="@style/HoloSectionHeader"
+            android:layout_marginTop="12dp"
+            android:text="@string/home_quick_actions" />
+        <View android:layout_width="match_parent" android:layout_height="2dp" android:background="@color/holo_blue" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginTop="8dp">
+
+            <Button
+                android:id="@+id/btn_go_encoder"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/holo_btn_primary"
+                android:text="Open Encoder"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:textColor="@color/holo_text_primary" />
+
+            <Button
+                android:id="@+id/btn_go_converter"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/holo_btn_primary"
+                android:text="Open Converter"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:textColor="@color/holo_text_primary" />
+        </LinearLayout>
+
+        <!-- Native Status -->
+        <TextView
+            style="@style/HoloSectionHeader"
+            android:layout_marginTop="14dp"
+            android:text="@string/home_native_status" />
+        <View android:layout_width="match_parent" android:layout_height="2dp" android:background="@color/holo_blue" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="@drawable/holo_panel"
+            android:padding="10dp"
+            android:layout_marginTop="6dp">
+
+            <TextView
+                android:id="@+id/tv_home_native_state"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:textSize="12sp"
+                android:textColor="@color/holo_amber"
+                android:text="Checking libpsxavenc.so…" />
+
+            <TextView
+                android:id="@+id/tv_home_queue_summary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:fontFamily="monospace"
+                android:textSize="11sp"
+                android:textColor="@color/holo_text_secondary"
+                android:text="Encoder queue: 0 | Converter queue: 0" />
+
+            <TextView
+                android:id="@+id/tv_home_build_meta"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="monospace"
+                android:textSize="11sp"
+                android:textColor="@color/holo_text_muted"
+                android:text="minSdk 23 • targetSdk 28 • FFmpeg 8.0.1 LGPL" />
+        </LinearLayout>
+
+        <!-- Supported Encoder Formats -->
+        <TextView
+            style="@style/HoloSectionHeader"
+            android:layout_marginTop="14dp"
+            android:text="@string/home_encoder_formats" />
+        <View android:layout_width="match_parent" android:layout_height="2dp" android:background="@color/holo_blue" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/holo_panel"
+            android:padding="10dp"
+            android:fontFamily="monospace"
+            android:textSize="11sp"
+            android:textColor="@color/holo_text_primary"
+            android:text="VIDEO:  STR (2336)  STRCD (2352)  STRV (2048)  SBS (BS)\nAUDIO:  XA (2336)   XACD (2352)   ADP (AIFF-APCM)\n        SPU (raw)   VAG (VAGp)    SPUI  VAGI\nCODECS: BS v2       BS v3         BS v3dc\nUNIMPL: STRSPU (assert(false) upstream — disabled)" />
+
+        <!-- Supported Converter Formats -->
+        <TextView
+            style="@style/HoloSectionHeader"
+            android:layout_marginTop="14dp"
+            android:text="@string/home_converter_formats" />
+        <View android:layout_width="match_parent" android:layout_height="2dp" android:background="@color/holo_blue" />
+
+        <TextView
+            android:id="@+id/tv_home_converter_matrix"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/holo_panel"
+            android:padding="10dp"
+            android:fontFamily="monospace"
+            android:textSize="11sp"
+            android:textColor="@color/holo_text_primary"
+            android:text="PSX IN:  STR STRCD STRV SBS XA XACD ADP SPU VAG SPUI VAGI\nVIDEO:   MP4 MKV MOV AVI MPEG-TS (mpeg4/mjpeg/mpeg1/mpeg2/ffv1/raw)\nAUDIO:   WAV FLAC AAC M4A OGG OPUS AIFF (built-in LGPL)\nEXT REQ: MP3 (libmp3lame), H.264 (libx264), WebM (libvpx)" />
+
+    </LinearLayout>
+</ScrollView>

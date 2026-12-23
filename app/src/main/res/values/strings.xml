@@ -1,117 +1,56 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">PSX Video Encoder</string>
+    <string name="app_name">PSX Video Encoder &amp; Converter</string>
+    <string name="app_subtitle">John-Spier/psxavenc-adp (d014a2f3) • FFmpeg 8.0.1</string>
 
-    <string name="nav_encode">Encode</string>
-    <string name="nav_verify">Verify</string>
-    <string name="nav_about">About</string>
+    <string name="tab_home">Home</string>
+    <string name="tab_encoder">Encoder</string>
+    <string name="tab_converter">Converter</string>
+    <string name="tab_settings">Settings</string>
 
-    <string name="native_missing_title">Native encoder library not loaded</string>
-    <string name="native_missing_hint">libpsxavenc.so could not be loaded. Run tools/build-ffmpeg-android.sh for all 4 ABIs and build with -PforceNativeBuild=true.</string>
-    <string name="dismiss_banner">Dismiss</string>
-
-    <string name="section_input_batch">Input &amp; Batch Queue</string>
-    <string name="btn_pick_single_input">Pick Input File</string>
-    <string name="btn_add_batch_inputs">Add Batch Files</string>
-    <string name="btn_pick_batch_folder">Pick Batch Output Folder</string>
-    <string name="btn_clear_queue">Clear Queue</string>
-    <string name="batch_folder_none">No batch output folder chosen; pick output per file or choose a folder.</string>
-    <string name="batch_folder_selected">Batch output folder: %1$s</string>
-    <string name="batch_queue_empty">Select one or more media files to probe and queue for encoding.</string>
-    <string name="batch_item_pick_output">Set Output</string>
-    <string name="batch_item_output_unset">Output: not set</string>
-    <string name="batch_item_output_set">Output: %1$s</string>
-    <string name="cd_remove_item">Remove file from batch queue</string>
-
-    <string name="section_probe">Input Probe</string>
-    <string name="probe_no_file">No input file selected.</string>
-    <string name="probe_summary_fmt">Container: %1$s | Duration: %2$s | Audio: %3$d | Video: %4$d</string>
-    <string name="probe_format_status">Format compatibility: %1$s</string>
-
-    <string name="section_options">Encoding Options</string>
-    <string name="label_format">Output format (-t)</string>
-    <string name="label_file_number">XA file number 0-255 (-F)</string>
-    <string name="label_channel_number">XA channel number 0-31 (-C)</string>
-    <string name="label_sample_rate">Sample rate Hz (-f)</string>
-    <string name="label_bit_depth">Bit depth (-b)</string>
-    <string name="label_channels">Channels (-c)</string>
-    <string name="label_channels_fixed_mono">Channels (-c): 1 (fixed mono)</string>
-    <string name="label_bit_depth_fixed_4">Bit depth (-b): 4 (fixed for SPU/VAG)</string>
-    <string name="label_loop_marker">Add loop marker at end (-L)</string>
-    <string name="label_interleave">Interleave bytes, rounded to 16 (-i)</string>
-    <string name="label_alignment">Alignment / frame bytes (-a)</string>
-    <string name="label_video_width">Video box width (-s)</string>
-    <string name="label_video_height">Video box height (-s)</string>
-    <string name="label_planned_size">Planned final video size: %1$dx%2$d</string>
-    <string name="label_stretch">Stretch without preserving aspect ratio (-I)</string>
-    <string name="label_fps">Frame rate n or n/d (-r)</string>
-    <string name="label_cd_speed">Audio/video interleave ratio (-x)</string>
-    <string name="label_cd_speed_1x">1x (%1$s)</string>
-    <string name="label_cd_speed_2x">2x (%1$s)</string>
-    <string name="label_interleave_ratio">Planned ratio: %1$s</string>
-    <string name="label_time_proportional_audio">Time-proportional audio scheduling (-P, N19 deviation)</string>
-    <string name="label_audio_stream">Audio stream (-1 = default single track)</string>
-    <string name="label_video_stream">Video stream (-1 = default single track)</string>
-    <string name="label_verbose_log">Verbose native logging (uncheck for -q)</string>
-    <string name="label_swresample_opts">Advanced libswresample options k=v,... (-R)</string>
-    <string name="label_swscale_opts">Advanced libswscale options k=v,... (-S)</string>
-    <string name="label_equivalent_cmdline">Equivalent CLI command:</string>
-    <string name="btn_copy_cmdline">Copy Command</string>
-    <string name="cd_copy">Copy text to clipboard</string>
-
-    <string name="section_actions">Run &amp; Self-Test</string>
-    <string name="btn_start_encode">Start Encode</string>
-    <string name="btn_start_batch">Start Batch (%1$d)</string>
-    <string name="btn_cancel_job">Cancel</string>
-    <string name="btn_run_selftest">Run Built-in Self-Test</string>
-    <string name="msg_pick_outputs_first">Assign an output destination for every queued file before starting.</string>
-
-    <string name="section_progress">Job Progress &amp; Log</string>
-    <string name="progress_idle">No active encoding job.</string>
-    <string name="progress_indeterminate_reason">Container duration unknown or copying/verifying</string>
-    <string name="btn_copy_logs">Copy Log</string>
-
-    <string name="section_result">Result &amp; Verifier Summary</string>
-    <string name="btn_verify_again">Verify Again</string>
-    <string name="warning_container_frame_count">Warning: decoded %1$d frames but container metadata reports %2$d frames.</string>
-
-    <string name="verify_title">Verify Output File</string>
-    <string name="verify_hint">Select any .str, .xa, .vag, .spu, or .sbs file to run the independent native structural verifier.</string>
-    <string name="btn_pick_verify_file">Choose File to Verify</string>
-    <string name="btn_run_verify">Run Verifier</string>
-    <string name="verify_no_file">No file chosen for verification.</string>
-
-    <string name="about_title">About &amp; Licenses</string>
-    <string name="about_build_info_title">Loaded Native Library Info (runtime N21)</string>
-    <string name="about_limitations_title">What This App Does Not Do</string>
-    <string name="about_limitations_body">1. Output is NOT claimed PlayStation hardware or emulator compatible; no playback testing has been performed.\n2. Form 1 video/data sectors carry EDC only with zero P/Q ECC parity area (U17); do not treat output as raw-disc ECC-complete.\n3. Fixed sector interleave (-x) cannot keep audio and video lengths matched when frames exceed CD bitrate (U8).\n4. Only FFmpeg decoders explicitly compiled by tools/build-ffmpeg-android.sh are supported (no AV1, no GPL codecs, no MediaCodec fallback).\n5. FAT32 external storage limits individual files to 4 GiB.</string>
-    <string name="about_upstream_license_title">Upstream psxavenc-hd License (zlib-style)</string>
-    <string name="about_ffmpeg_license_title">FFmpeg LGPL Notice</string>
-    <string name="about_ffmpeg_license_body">This project compiles FFmpeg n7.1.6 with --disable-gpl --disable-nonfree (without --enable-version3) as static libraries linked into libpsxavenc.so. Distributing binaries requires compliance with the GNU LGPL v2.1+, including retaining copyright notices, providing the exact FFmpeg configure line shown above, offering corresponding FFmpeg source code, and supporting user relinking with modified FFmpeg libraries. Relinking distribution mechanics are left to the repository owner. (Informational notice, not legal advice.)</string>
-    <string name="about_app_license_title">Android Wrapper License</string>
-
-    <string name="notification_channel_name">PSX Encoding Jobs</string>
-    <string name="notification_preparing">Preparing encode job...</string>
+    <string name="action_add_files">Add Files</string>
+    <string name="action_pick_output">Output Folder</string>
+    <string name="action_clear_queue">Clear</string>
+    <string name="action_start_encode">Start Batch Encode</string>
+    <string name="action_start_convert">Start Conversion</string>
     <string name="action_cancel">Cancel</string>
+    <string name="action_verify_file">Verify PSX File</string>
+    <string name="action_generate_sample">Generate Self-Test</string>
+    <string name="action_refresh">Refresh Status</string>
+    <string name="action_probe_psx">Probe PSX Input</string>
 
-    <string name="stage_probing">Probing input</string>
-    <string name="stage_copying_input">Copying unseekable input to cache</string>
-    <string name="stage_encoding">Encoding</string>
-    <string name="stage_verifying">Verifying output</string>
-    <string name="stage_copying_output">Writing destination file</string>
-    <string name="stage_finalizing">Finalizing</string>
-    <string name="stage_done">Done (verified)</string>
-    <string name="stage_failed">Failed</string>
-    <string name="stage_cancelled">Cancelled</string>
+    <string name="home_welcome">PSX/PS1 Media Toolkit</string>
+    <string name="home_desc">Native C11 port of John-Spier/psxavenc-adp with classic Android Holo interface. Encode standard video/audio to PlayStation formats or convert PSX media back to modern containers.</string>
+    <string name="home_native_status">Native Library Status</string>
+    <string name="home_encoder_formats">Encoder Formats (11 Working, STRSPU Unavailable)</string>
+    <string name="home_converter_formats">Converter Matrix (LGPL FFmpeg 8.0.1)</string>
+    <string name="home_quick_actions">Quick Actions</string>
 
-    <string name="job_done_verified">Done and verified cleanly.</string>
-    <string name="batch_complete_summary">Batch complete: %1$d of %2$d file(s) succeeded.</string>
-    <string name="batch_partial_failure">Batch finished with failures: %1$d of %2$d file(s) succeeded.</string>
-    <string name="error_no_output_uri">Missing output URI for %1$s</string>
-    <string name="error_validation_failed">Native validation failed</string>
-    <string name="error_verifier_rejected">Verifier rejected output (%1$d error(s)): %2$s</string>
-    <string name="error_copy_size_mismatch">Destination copy size mismatch: wrote %1$d of %2$d bytes.</string>
-    <string name="error_fgs_timeout">Stopped by Android: foreground-service time limit</string>
-    <string name="selftest_passed_summary">Self-test PASS: %1$d frames encoded, %2$d sectors verified.</string>
-    <string name="selftest_failed_summary">Self-test FAIL: encoded %1$d frames, verifier reported %2$d error(s).</string>
+    <string name="encoder_queue_header">Input Batch Queue</string>
+    <string name="encoder_format_header">Target PSX Format &amp; Codec</string>
+    <string name="encoder_video_header">Video / STR / SBS Options</string>
+    <string name="encoder_audio_header">Audio / XA / SPU / ADP Options</string>
+    <string name="encoder_plan_header">Sector Plan &amp; Equivalent CLI</string>
+    <string name="encoder_progress_header">Progress &amp; Log</string>
+
+    <string name="converter_queue_header">PSX Input Files</string>
+    <string name="converter_output_header">Output Container &amp; Mode</string>
+    <string name="converter_codec_header">Stream Selection &amp; Quality</string>
+    <string name="converter_caps_header">Detected FFmpeg 8.0.1 Encoder Support</string>
+    <string name="converter_progress_header">Conversion Progress &amp; Log</string>
+
+    <string name="settings_build_header">Build &amp; Native Toolchain</string>
+    <string name="settings_verify_header">PSX File Verifier</string>
+    <string name="settings_defaults_header">App Preferences</string>
+    <string name="settings_notices_header">Licenses &amp; Upstream Source</string>
+
+    <string name="notif_channel_name">PSX Encoding Tasks</string>
+    <string name="notif_encoding_title">PSX Video Encoder &amp; Converter</string>
+    <string name="notif_encoding_running">Processing batch queue…</string>
+    <string name="desc_remove_item">Remove item from queue</string>
+    <string name="desc_app_logo">PSX Video Encoder icon</string>
+    <string name="desc_about_info">Application information, creator, licenses, and privacy policy</string>
+    <string name="about_title">About &amp; Legal</string>
+    <string name="action_open_about">About, Licenses &amp; Privacy</string>
+    <string name="about_open_link_failed">No browser or compatible app available to open this link.</string>
 </resources>

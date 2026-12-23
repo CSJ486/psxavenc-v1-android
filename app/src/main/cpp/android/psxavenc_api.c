@@ -1,469 +1,523 @@
-/*
- * Copyright (c) 2026 PSX Video Encoder Android Port contributors
- * No license has been chosen yet for the Android wrapper code (see LICENSE-APP.txt).
- */
-
-#include "common.h"
+#include "psxavenc_api.h"
+#include "psxavenc_avio.h"
+#include "psxavenc_log.h"
+#include "args.h"
+#include "decoding.h"
+#include "filefmt.h"
 #include "libpsxav.h"
 
+#include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
+#include <libavutil/avutil.h>
+#include <libavutil/version.h>
+
 #include <errno.h>
-#include <pthread.h>
-#include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
 
-#ifndef PSXAVENC_UPSTREAM_COMMIT
-#define PSXAVENC_UPSTREAM_COMMIT "510b11ba44725037ce0b8ab043819fab6b16a33c"
-#endif
+typedef struct {
+	psxavenc_progress_cb on_progress;
+	psxavenc_log_cb on_log;
+	void *user_data;
+	double duration_sec;
+	time_t start_time;
+	psxavenc_progress_t last_progress;
+} run_bridge_t;
 
-#ifndef PSXAVENC_ABI
-#define PSXAVENC_ABI "host"
-#endif
-
-static pthread_mutex_t g_job_mutex = PTHREAD_MUTEX_INITIALIZER;
-static _Atomic bool g_cancel_requested = false;
-
-static int64_t monotonic_us_now(void)
-{
+static double monotonic_sec(void) {
 	struct timespec ts;
-	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
-		return 0;
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) {
+		return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
 	}
-	return (int64_t)ts.tv_sec * 1000000LL + (int64_t)(ts.tv_nsec / 1000L);
+	return (double)time(NULL);
 }
 
-static int round_up_16(int v)
-{
-	if (v <= 0) {
-		return 0;
-	}
-	return (v + 15) & ~15;
+static bool bridge_is_cancelled(void *ud) {
+	(void)ud;
+	return psxavenc_is_cancelled();
 }
 
-void psxavenc_cancel(void)
-{
-	atomic_store(&g_cancel_requested, true);
-}
-
-bool psxavenc_is_cancelled(void)
-{
-	return atomic_load(&g_cancel_requested);
-}
-
-void psxavenc_reset_cancel(void)
-{
-	atomic_store(&g_cancel_requested, false);
-}
-
-const char *psxavenc_build_info(void)
-{
-	static char info[2048];
-	static pthread_once_t once = PTHREAD_ONCE_INIT;
-	/* Note: static buffer initialized once under pthread_mutex or pthread_once */
-	const char *ff_ver = av_version_info();
-	const char *ff_lic = avcodec_license();
-	const char *ff_cfg = avcodec_configuration();
-#ifdef __clang_version__
-	const char *compiler = "Clang " __clang_version__;
-#elif defined(__VERSION__)
-	const char *compiler = "GCC/CC " __VERSION__;
-#else
-	const char *compiler = "Unknown compiler";
-#endif
-	(void)once;
-	snprintf(
-		info,
-		sizeof(info),
-		"ABI: %s\n"
-		"Upstream commit: %s\n"
-		"FFmpeg version: %s\n"
-		"FFmpeg license: %s\n"
-		"Compiler: %s\n"
-		"FFmpeg configuration: %s",
-		PSXAVENC_ABI,
-		PSXAVENC_UPSTREAM_COMMIT,
-		ff_ver ? ff_ver : "unknown",
-		ff_lic ? ff_lic : "unknown",
-		compiler,
-		ff_cfg ? ff_cfg : "unknown"
-	);
-	return info;
-}
-
-static void evaluate_format_support(psxavenc_probe_t *probe)
-{
-	int decoded_audio = 0;
-	int decoded_video = 0;
-	char first_bad_audio[64] = {0};
-	char first_bad_video[64] = {0};
-
-	for (int i = 0; i < probe->num_streams; i++) {
-		const psxavenc_stream_info_t *s = &probe->streams[i];
-		if (s->type == 1) {
-			if (s->decoder_available) {
-				decoded_audio++;
-			} else if (first_bad_audio[0] == '\0') {
-				snprintf(first_bad_audio, sizeof(first_bad_audio), "%s", s->codec_name);
-			}
-		} else if (s->type == 2) {
-			if (s->decoder_available) {
-				decoded_video++;
-			} else if (first_bad_video[0] == '\0') {
-				snprintf(first_bad_video, sizeof(first_bad_video), "%s", s->codec_name);
-			}
-		}
-	}
-
-	for (int fmt = 0; fmt < 9; fmt++) {
-		bool is_str = (fmt == FORMAT_STR2 || fmt == FORMAT_STR2CD);
-		bool is_sbs = (fmt == FORMAT_SBS2);
-		bool audio_req = !is_str && !is_sbs;
-		bool video_req = is_str || is_sbs;
-
-		bool ok = true;
-		char *reason = probe->format_reason[fmt];
-		reason[0] = '\0';
-
-		if (video_req) {
-			if (probe->video_stream_count == 0) {
-				ok = false;
-				snprintf(reason, sizeof(probe->format_reason[fmt]), "Input file has no video track");
-			} else if (decoded_video == 0 && first_bad_video[0] != '\0') {
-				ok = false;
-				snprintf(reason, sizeof(probe->format_reason[fmt]),
-				         "Unsupported input video codec: %s", first_bad_video);
-			} else if (probe->video_stream_count > 1) {
-				snprintf(reason, sizeof(probe->format_reason[fmt]),
-				         "Input has %d video tracks; select a specific video track or default single track will reject",
-				         probe->video_stream_count);
-			}
-		}
-
-		if (ok && audio_req) {
-			if (probe->audio_stream_count == 0) {
-				ok = false;
-				snprintf(reason, sizeof(probe->format_reason[fmt]), "Input file has no audio track");
-			} else if (decoded_audio == 0 && first_bad_audio[0] != '\0') {
-				ok = false;
-				snprintf(reason, sizeof(probe->format_reason[fmt]),
-				         "Unsupported input audio codec: %s", first_bad_audio);
-			} else if (probe->audio_stream_count > 1) {
-				snprintf(reason, sizeof(probe->format_reason[fmt]),
-				         "Input has %d audio tracks; select a specific audio track",
-				         probe->audio_stream_count);
-			}
-		}
-
-		if (ok && is_str && probe->audio_stream_count > 0) {
-			if (decoded_audio == 0 && first_bad_audio[0] != '\0') {
-				snprintf(reason, sizeof(probe->format_reason[fmt]),
-				         "Warning: audio codec '%s' is not supported by built decoders", first_bad_audio);
-			} else if (probe->audio_stream_count > 1) {
-				snprintf(reason, sizeof(probe->format_reason[fmt]),
-				         "Input has %d audio tracks; choose an audio stream index",
-				         probe->audio_stream_count);
-			}
-		}
-
-		if (ok && reason[0] == '\0') {
-			if (is_str && probe->audio_stream_count == 0) {
-				snprintf(reason, sizeof(probe->format_reason[fmt]), "Compatible (video-only input)");
-			} else {
-				snprintf(reason, sizeof(probe->format_reason[fmt]), "Compatible");
-			}
-		}
-
-		probe->format_supported[fmt] = ok;
+static void bridge_on_log(int level, const char *msg, void *ud) {
+	run_bridge_t *b = (run_bridge_t *)ud;
+	if (b && b->on_log) {
+		b->on_log(level, msg, b->user_data);
 	}
 }
 
-psxavenc_status_t psxavenc_probe(int in_fd, const char *name_hint, psxavenc_probe_t *out, psxavenc_error_t *err)
-{
-	if (out == NULL || in_fd < 0) {
-		psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "probe", -1, -1, 0, 0,
-		                   "Invalid descriptor or output pointer passed to probe");
+static void bridge_on_progress(int64_t current_units, int64_t sectors_or_blocks,
+                               double media_sec, double avg_qscale, void *ud) {
+	run_bridge_t *b = (run_bridge_t *)ud;
+	if (!b) return;
+	b->last_progress.frames_written = current_units;
+	b->last_progress.sectors_written = sectors_or_blocks;
+	b->last_progress.media_sec = media_sec;
+	b->last_progress.avg_qscale = avg_qscale;
+	b->last_progress.total_duration_sec = b->duration_sec;
+	if (b->duration_sec > 0.05) {
+		int pct = (int)((media_sec / b->duration_sec) * 100.0);
+		if (pct < 0) pct = 0;
+		if (pct > 99) pct = 99;
+		b->last_progress.progress_percent = pct;
+	} else {
+		b->last_progress.progress_percent = -1;
+	}
+	snprintf(b->last_progress.stage, sizeof(b->last_progress.stage), "encoding");
+	if (b->on_progress) {
+		b->on_progress(&b->last_progress, b->user_data);
+	}
+}
+
+static void copy_opts_to_args(const psxavenc_options_t *opts, args_t *args) {
+	memset(args, 0, sizeof(*args));
+	args->flags = opts->flags;
+	args->format = (format_t)opts->format;
+	args->input_file = NULL;
+	args->output_file = opts->output_name[0] ? opts->output_name : NULL;
+	args->swresample_options = opts->swresample_options[0] ? opts->swresample_options : NULL;
+	args->swscale_options = opts->swscale_options[0] ? opts->swscale_options : NULL;
+	args->audio_frequency = opts->audio_frequency;
+	args->audio_channels = opts->audio_channels;
+	args->audio_bit_depth = opts->audio_bit_depth;
+	args->audio_xa_file = opts->xa_file;
+	args->audio_xa_channel = opts->xa_channel;
+	args->audio_interleave = opts->audio_interleave;
+	args->audio_loop_point = opts->audio_loop_ms;
+	args->video_codec = (bs_codec_t)opts->bs_codec;
+	args->video_width = opts->video_width;
+	args->video_height = opts->video_height;
+	args->str_fps_num = opts->fps_num;
+	args->str_fps_den = opts->fps_den;
+	args->str_cd_speed = opts->cd_speed;
+	args->str_video_id = opts->str_video_id;
+	args->str_audio_id = opts->str_audio_id;
+	args->alignment = opts->alignment > 0 ? opts->alignment : 16;
+}
+
+psxavenc_status_t psxavenc_probe_fd(int in_fd, const char *name_hint, psxavenc_probe_t *out_probe,
+                                    psxavenc_error_t *err) {
+	psxavenc_error_clear(err);
+	if (!out_probe || in_fd < 0) {
+		psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "probe", -1, -1, EINVAL, 0, "Invalid probe arguments");
 		return PSXAVENC_INVALID_ARGUMENT;
 	}
-	memset(out, 0, sizeof(*out));
-	out->duration_us = -1;
+	memset(out_probe, 0, sizeof(*out_probe));
+	out_probe->video_stream_index = -1;
+	out_probe->audio_stream_index = -1;
+	out_probe->loop_point_ms = -1;
 
 	AVFormatContext *fmt = NULL;
 	psxavenc_avio_fd_ctx_t *avio_ctx = NULL;
 	psxavenc_status_t st = psxavenc_avio_open_fd(in_fd, name_hint, &fmt, &avio_ctx, err);
 	if (st != PSXAVENC_OK) {
-		psxavenc_avio_close_fd(&fmt, &avio_ctx);
 		return st;
 	}
 
-	if (fmt->iformat != NULL && fmt->iformat->name != NULL) {
-		snprintf(out->container_name, sizeof(out->container_name), "%s", fmt->iformat->name);
-	} else {
-		snprintf(out->container_name, sizeof(out->container_name), "unknown");
+	if (fmt->iformat && fmt->iformat->name) {
+		snprintf(out_probe->container, sizeof(out_probe->container), "%s", fmt->iformat->name);
 	}
-
 	if (fmt->duration != AV_NOPTS_VALUE && fmt->duration > 0) {
-		out->duration_us = (int64_t)((double)fmt->duration * (1000000.0 / (double)AV_TIME_BASE));
+		out_probe->duration_sec = (double)fmt->duration / (double)AV_TIME_BASE;
 	}
+	out_probe->bit_rate = fmt->bit_rate;
+	out_probe->stream_count = (int)fmt->nb_streams;
 
-	unsigned int total = fmt->nb_streams;
-	unsigned int limit = total > PSXAVENC_MAX_STREAMS ? PSXAVENC_MAX_STREAMS : total;
-	out->num_streams = (int)limit;
-
-	for (unsigned int i = 0; i < total; i++) {
-		AVStream *stream = fmt->streams[i];
-		enum AVMediaType mt = stream->codecpar->codec_type;
-		int mapped_type = 0;
-		if (mt == AVMEDIA_TYPE_AUDIO) {
-			mapped_type = 1;
-			out->audio_stream_count++;
-		} else if (mt == AVMEDIA_TYPE_VIDEO) {
-			mapped_type = 2;
-			out->video_stream_count++;
-		}
-
-		if (i < limit) {
-			psxavenc_stream_info_t *dst = &out->streams[i];
-			memset(dst, 0, sizeof(*dst));
-			dst->index = (int)i;
-			dst->type = mapped_type;
-			const char *cname = avcodec_get_name(stream->codecpar->codec_id);
-			snprintf(dst->codec_name, sizeof(dst->codec_name), "%s", cname ? cname : "unknown");
-			dst->decoder_available = (avcodec_find_decoder(stream->codecpar->codec_id) != NULL);
-			dst->width = stream->codecpar->width;
-			dst->height = stream->codecpar->height;
-
-			AVRational fr = av_guess_frame_rate(fmt, stream, NULL);
-			dst->fps_num = fr.num;
-			dst->fps_den = fr.den;
-			dst->sample_rate = stream->codecpar->sample_rate;
-			dst->channels = stream->codecpar->ch_layout.nb_channels;
-			if (stream->duration != AV_NOPTS_VALUE && stream->time_base.den > 0) {
-				dst->duration_us = av_rescale_q(stream->duration, stream->time_base, (AVRational){1, 1000000});
-			} else {
-				dst->duration_us = -1;
-			}
-			dst->nb_frames = stream->nb_frames;
+	for (unsigned int i = 0; i < fmt->nb_streams; i++) {
+		AVStream *s = fmt->streams[i];
+		AVCodecParameters *cp = s->codecpar;
+		if (cp->codec_type == AVMEDIA_TYPE_VIDEO && !out_probe->has_video) {
+			out_probe->has_video = 1;
+			out_probe->video_stream_index = (int)i;
+			out_probe->width = cp->width;
+			out_probe->height = cp->height;
+			const char *cname = avcodec_get_name(cp->codec_id);
+			snprintf(out_probe->video_codec, sizeof(out_probe->video_codec), "%s", cname ? cname : "unknown");
+			AVRational r = s->avg_frame_rate;
+			if (r.num <= 0 || r.den <= 0) r = s->r_frame_rate;
+			out_probe->fps_num = r.num > 0 ? r.num : 0;
+			out_probe->fps_den = r.den > 0 ? r.den : 1;
+		} else if (cp->codec_type == AVMEDIA_TYPE_AUDIO && !out_probe->has_audio) {
+			out_probe->has_audio = 1;
+			out_probe->audio_stream_index = (int)i;
+			const char *cname = avcodec_get_name(cp->codec_id);
+			snprintf(out_probe->audio_codec, sizeof(out_probe->audio_codec), "%s", cname ? cname : "unknown");
+			out_probe->sample_rate = cp->sample_rate;
+			out_probe->channels = cp->ch_layout.nb_channels;
+			out_probe->audio_bit_rate = cp->bit_rate;
 		}
 	}
 
-	evaluate_format_support(out);
+	AVDictionaryEntry *loop_tag = av_dict_get(fmt->metadata, "loop_start", NULL, 0);
+	if (loop_tag && loop_tag->value) {
+		out_probe->loop_point_ms = (int)((strtoll(loop_tag->value, NULL, 10) * 1000) / AV_TIME_BASE);
+	}
+
 	psxavenc_avio_close_fd(&fmt, &avio_ctx);
 	return PSXAVENC_OK;
 }
 
-psxavenc_status_t psxavenc_run(
-	const psxavenc_options_t *opt,
-	int in_fd,
-	const char *name_hint,
-	int out_fd,
-	const psxavenc_hooks_t *hooks,
-	psxavenc_result_t *out,
-	psxavenc_error_t *err)
-{
-	if (opt == NULL || in_fd < 0 || out_fd < 0) {
-		psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "run", -1, -1, 0, 0,
-		                   "Invalid options or file descriptors");
+psxavenc_status_t psxavenc_run_fd(int in_fd, int out_fd, const char *name_hint,
+                                  const psxavenc_options_t *opts,
+                                  psxavenc_progress_cb on_progress,
+                                  psxavenc_log_cb on_log,
+                                  void *user_data,
+                                  psxavenc_progress_t *out_stats,
+                                  psxavenc_error_t *err) {
+	psxavenc_error_clear(err);
+	psxavenc_reset_cancel();
+
+	if (!opts || in_fd < 0 || out_fd < 0) {
+		psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "run", -1, -1, EINVAL, 0, "Invalid encode arguments");
 		return PSXAVENC_INVALID_ARGUMENT;
 	}
 
-	if (pthread_mutex_trylock(&g_job_mutex) != 0) {
-		psxavenc_error_set(err, PSXAVENC_BUSY, "lock", -1, -1, 0, 0,
-		                   "Another encoding job is already running");
-		return PSXAVENC_BUSY;
+	if (opts->format == FORMAT_STRSPU) {
+		psxavenc_error_set(err, PSXAVENC_UNSUPPORTED_FEATURE, "run", -1, -1, 0, 0,
+		                   "STRSPU is not implemented in upstream John-Spier/psxavenc-adp");
+		return PSXAVENC_UNSUPPORTED_FEATURE;
 	}
-
-	psxavenc_status_t final_status = PSXAVENC_OK;
-	FILE *output = NULL;
-	settings_t settings;
-	memset(&settings, 0, sizeof(settings));
-
-	psxavenc_reset_cancel();
-	psxavenc_log_install(hooks ? hooks->on_log : NULL, hooks ? hooks->user_data : NULL, opt->quiet);
 
 	psxavenc_plan_t plan;
-	final_status = psxavenc_validate(opt, NULL, &plan, err);
-	if (final_status != PSXAVENC_OK) {
-		goto cleanup;
+	psxavenc_status_t pst = psxavenc_compute_plan(opts, 1, 1, &plan, err);
+	if (pst != PSXAVENC_OK) {
+		return pst;
 	}
 
-	settings.quiet = opt->quiet;
-	settings.show_progress = false;
-	settings.cli_mode = false;
-	settings.input_fd = in_fd;
-	settings.name_hint = name_hint;
-	settings.hooks = hooks;
-	settings.err = err;
-	settings.abort_status = PSXAVENC_OK;
+	double t0 = monotonic_sec();
 
-	settings.format = opt->format;
-	settings.file_number = opt->file_number;
-	settings.channel_number = opt->channel_number;
-	settings.cd_speed = opt->cd_speed;
-	settings.channels = plan.effective_channels > 0 ? plan.effective_channels : opt->channels;
-	settings.frequency = opt->frequency;
-	settings.bits_per_sample = opt->bits_per_sample;
-	settings.interleave = plan.rounded_interleave;
-	settings.alignment = opt->alignment;
-	settings.loop = opt->loop;
-
-	settings.video_width = round_up_16(opt->video_width);
-	settings.video_height = round_up_16(opt->video_height);
-	settings.video_fps_num = opt->video_fps_num;
-	settings.video_fps_den = opt->video_fps_den;
-	settings.ignore_aspect_ratio = opt->ignore_aspect_ratio;
-	settings.time_proportional_audio = opt->time_proportional_audio;
-	settings.audio_stream_selection = opt->audio_stream_index;
-	settings.video_stream_selection = opt->video_stream_index;
-	settings.decoded_queue_cap_bytes = opt->decoded_queue_cap_bytes > 0
-		? opt->decoded_queue_cap_bytes
-		: (size_t)PSXAVENC_DEFAULT_QUEUE_CAP_BYTES;
-
-	char swr_opts[256];
-	char sws_opts[256];
-	snprintf(swr_opts, sizeof(swr_opts), "%s", opt->swresample_options);
-	snprintf(sws_opts, sizeof(sws_opts), "%s", opt->swscale_options);
-	settings.swresample_options = swr_opts[0] ? swr_opts : NULL;
-	settings.swscale_options = sws_opts[0] ? sws_opts : NULL;
-
-	settings.start_monotonic_us = monotonic_us_now();
-	settings.last_audio_sector_offset = -1;
-	settings.has_last_audio_sector = false;
-	settings.container_duration_us = -1;
-	settings.container_frame_count = -1;
-
-	psxavenc_emit_progress(&settings, PSXAVENC_STAGE_PROBING, true);
-
-	bool has_audio = (settings.format != FORMAT_SBS2);
-	bool has_video = (settings.format == FORMAT_STR2) ||
-	                 (settings.format == FORMAT_STR2CD) ||
-	                 (settings.format == FORMAT_SBS2);
-
-	if (!open_av_data(name_hint ? name_hint : "input", &settings, has_audio, has_video, !has_video, has_video)) {
-		final_status = (settings.abort_status != PSXAVENC_OK) ? settings.abort_status : PSXAVENC_INPUT_OPEN_FAILED;
-		goto cleanup;
+	int dup_in = dup(in_fd);
+	if (dup_in < 0) {
+		psxavenc_error_set(err, PSXAVENC_INPUT_OPEN_FAILED, "open_in", -1, -1, errno, 0, "dup(in_fd) failed");
+		return PSXAVENC_INPUT_OPEN_FAILED;
+	}
+	int dup_out = dup(out_fd);
+	if (dup_out < 0) {
+		int e = errno;
+		close(dup_in);
+		psxavenc_error_set(err, PSXAVENC_OUTPUT_OPEN_FAILED, "open_out", -1, -1, e, 0, "dup(out_fd) failed");
+		return PSXAVENC_OUTPUT_OPEN_FAILED;
 	}
 
-	int dup_out_fd = dup(out_fd);
-	if (dup_out_fd < 0) {
-		int e = errno ? errno : EBADF;
-		final_status = PSXAVENC_IO_ERROR;
-		psxavenc_error_set(err, PSXAVENC_IO_ERROR, "open_output", -1, -1, e, 0,
-		                   "dup(out_fd) failed (%s)", strerror(e));
-		goto cleanup;
-	}
-	output = fdopen(dup_out_fd, "w+b");
-	if (output == NULL) {
-		int e = errno ? errno : EIO;
-		close(dup_out_fd);
-		final_status = PSXAVENC_IO_ERROR;
-		psxavenc_error_set(err, PSXAVENC_IO_ERROR, "open_output", -1, -1, e, 0,
-		                   "fdopen(out_fd) failed (%s)", strerror(e));
-		goto cleanup;
+	// Open read-only AVIO context via custom fd wrapper
+	AVFormatContext *probe_fmt = NULL;
+	psxavenc_avio_fd_ctx_t *avio_ctx = NULL;
+	pst = psxavenc_avio_open_fd(dup_in, name_hint, &probe_fmt, &avio_ctx, err);
+	close(dup_in);
+	if (pst != PSXAVENC_OK) {
+		close(dup_out);
+		return pst;
 	}
 
-	psxavenc_emit_progress(&settings, PSXAVENC_STAGE_ENCODING, true);
-
-	switch (settings.format) {
-	case FORMAT_XA:
-	case FORMAT_XACD:
-		encode_file_xa(&settings, output);
-		break;
-	case FORMAT_SPU:
-	case FORMAT_VAG:
-		encode_file_spu(&settings, output);
-		break;
-	case FORMAT_SPUI:
-	case FORMAT_VAGI:
-		encode_file_spu_interleaved(&settings, output);
-		break;
-	case FORMAT_STR2:
-	case FORMAT_STR2CD:
-		encode_file_str(&settings, output);
-		break;
-	case FORMAT_SBS2:
-		encode_file_sbs(&settings, output);
-		break;
-	default:
-		settings.abort_status = PSXAVENC_INVALID_ARGUMENT;
-		psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "dispatch", -1, -1, 0, 0, "Invalid format");
-		break;
+	// Extract custom AVIOContext to hand into psxavenc-adp decoder_t cleanly.
+	AVIOContext *custom_pb = probe_fmt->pb;
+	double duration_sec = (probe_fmt->duration != AV_NOPTS_VALUE && probe_fmt->duration > 0)
+		? (double)probe_fmt->duration / (double)AV_TIME_BASE
+		: 0.0;
+	probe_fmt->pb = NULL;
+	avformat_close_input(&probe_fmt);
+	if (avio_seek(custom_pb, 0, SEEK_SET) < 0) {
+		av_freep(&custom_pb->buffer);
+		avio_context_free(&custom_pb);
+		if (avio_ctx) {
+			if (avio_ctx->dup_fd >= 0) close(avio_ctx->dup_fd);
+			free(avio_ctx);
+		}
+		close(dup_out);
+		psxavenc_error_set(err, PSXAVENC_IO_ERROR, "seek", -1, -1, 0, 0, "Failed to rewind custom input stream");
+		return PSXAVENC_IO_ERROR;
 	}
 
-	if (settings.abort_status != PSXAVENC_OK) {
-		final_status = settings.abort_status;
-		goto cleanup;
+	if (ftruncate(dup_out, 0) < 0) {
+		// Non-fatal
+	}
+	lseek(dup_out, 0, SEEK_SET);
+	FILE *out_fp = fdopen(dup_out, "wb+");
+	if (!out_fp) {
+		int e = errno;
+		close(dup_out);
+		av_freep(&custom_pb->buffer);
+		avio_context_free(&custom_pb);
+		if (avio_ctx) {
+			if (avio_ctx->dup_fd >= 0) close(avio_ctx->dup_fd);
+			free(avio_ctx);
+		}
+		psxavenc_error_set(err, PSXAVENC_OUTPUT_OPEN_FAILED, "fdopen", -1, -1, e, 0, "fdopen(out_fd) failed");
+		return PSXAVENC_OUTPUT_OPEN_FAILED;
 	}
 
-	if (fflush(output) != 0) {
-		int e = errno ? errno : EIO;
-		final_status = PSXAVENC_IO_ERROR;
-		psxavenc_error_set(err, PSXAVENC_IO_ERROR, "fflush", -1, -1, e, 0,
-		                   "fflush() failed (%s)", strerror(e));
-		goto cleanup;
+	args_t args;
+	copy_opts_to_args(opts, &args);
+
+	int dec_flags = 0;
+	switch (args.format) {
+		case FORMAT_XA:
+		case FORMAT_XACD:
+		case FORMAT_ADP:
+		case FORMAT_SPU:
+		case FORMAT_VAG:
+		case FORMAT_SPUI:
+		case FORMAT_VAGI:
+			dec_flags = DECODER_USE_AUDIO | DECODER_AUDIO_REQUIRED;
+			break;
+		case FORMAT_STR:
+		case FORMAT_STRCD:
+			dec_flags = DECODER_USE_VIDEO | DECODER_VIDEO_REQUIRED | DECODER_USE_AUDIO;
+			break;
+		case FORMAT_STRV:
+		case FORMAT_SBS:
+			dec_flags = DECODER_USE_VIDEO | DECODER_VIDEO_REQUIRED;
+			break;
+		default:
+			break;
 	}
 
-	if (fsync(fileno(output)) != 0) {
-		int e = errno ? errno : EIO;
-		if (e != EINVAL && e != EROFS) {
-			final_status = PSXAVENC_IO_ERROR;
-			psxavenc_error_set(err, PSXAVENC_IO_ERROR, "fsync", -1, -1, e, 0,
-			                   "fsync() failed (%s)", strerror(e));
-			goto cleanup;
+	run_bridge_t bridge;
+	memset(&bridge, 0, sizeof(bridge));
+	bridge.on_progress = on_progress;
+	bridge.on_log = on_log;
+	bridge.user_data = user_data;
+	bridge.duration_sec = duration_sec;
+
+	char dec_err[512] = {0};
+	decoder_open_opts_t dopts;
+	memset(&dopts, 0, sizeof(dopts));
+	dopts.custom_pb = custom_pb;
+	dopts.preferred_audio_stream = opts->preferred_audio_stream;
+	dopts.preferred_video_stream = opts->preferred_video_stream;
+	dopts.is_cancelled = bridge_is_cancelled;
+	dopts.on_log = bridge_on_log;
+	dopts.user_data = &bridge;
+	dopts.error_buf = dec_err;
+	dopts.error_buf_size = sizeof(dec_err);
+
+	decoder_t decoder;
+	if (!open_av_data_ext(&decoder, &args, dec_flags, &dopts)) {
+		fclose(out_fp);
+		av_freep(&custom_pb->buffer);
+		avio_context_free(&custom_pb);
+		if (avio_ctx) {
+			if (avio_ctx->dup_fd >= 0) close(avio_ctx->dup_fd);
+			free(avio_ctx);
+		}
+		psxavenc_error_set(err, PSXAVENC_INPUT_OPEN_FAILED, "decode_open", -1, -1, 0, 0,
+		                   "%s", dec_err[0] ? dec_err : "Failed to open decoder");
+		return PSXAVENC_INPUT_OPEN_FAILED;
+	}
+
+	if (!(args.flags & FLAG_OVERRIDE_LOOP_POINT) &&
+	    (args.format == FORMAT_SPU || args.format == FORMAT_VAG || args.format == FORMAT_SPUI || args.format == FORMAT_VAGI)) {
+		int detected = get_av_loop_point(&decoder, &args);
+		if (detected >= 0) {
+			args.audio_loop_point = detected;
 		}
 	}
 
-	if (fclose(output) != 0) {
-		int e = errno ? errno : EIO;
-		output = NULL;
-		final_status = PSXAVENC_IO_ERROR;
-		psxavenc_error_set(err, PSXAVENC_IO_ERROR, "fclose", -1, -1, e, 0,
-		                   "fclose() failed (%s)", strerror(e));
-		goto cleanup;
-	}
-	output = NULL;
+	encode_hooks_t hooks;
+	memset(&hooks, 0, sizeof(hooks));
+	hooks.is_cancelled = bridge_is_cancelled;
+	hooks.on_progress = bridge_on_progress;
+	hooks.user_data = &bridge;
+	hooks.output_name = opts->output_name[0] ? opts->output_name : "output";
+	char enc_err[512] = {0};
+	hooks.error_buf = enc_err;
+	hooks.error_buf_size = sizeof(enc_err);
 
-	/* ANDROID-PORT: Enforce N24 frame accounting invariant on video formats [N24] */
-	if (has_video) {
-		int expected = settings.frames_decoded - settings.frames_dropped + settings.frames_duplicated;
-		if (expected != settings.frames_encoded) {
-			final_status = PSXAVENC_INTERNAL;
-			psxavenc_error_set(err, PSXAVENC_INTERNAL, "frame_accounting",
-			                   settings.frames_encoded, -1, 0, 0,
-			                   "Frame accounting mismatch: decoded(%d) - dropped(%d) + duplicated(%d) = %d != encoded(%d)",
-			                   settings.frames_decoded, settings.frames_dropped,
-			                   settings.frames_duplicated, expected, settings.frames_encoded);
-			goto cleanup;
-		}
+	psxavenc_log_msg(0, on_log, user_data, "Encoding %s (%s)", psxavenc_format_name(args.format), plan.equivalent_cmdline);
+
+	bool ok = false;
+	switch (args.format) {
+		case FORMAT_XA:
+		case FORMAT_XACD:
+			ok = encode_file_xa_ext(&args, &decoder, out_fp, &hooks);
+			break;
+		case FORMAT_ADP:
+			ok = encode_file_adp_ext(&args, &decoder, out_fp, &hooks);
+			break;
+		case FORMAT_SPU:
+		case FORMAT_VAG:
+			ok = encode_file_spu_ext(&args, &decoder, out_fp, &hooks);
+			break;
+		case FORMAT_SPUI:
+		case FORMAT_VAGI:
+			ok = encode_file_spui_ext(&args, &decoder, out_fp, &hooks);
+			break;
+		case FORMAT_STR:
+		case FORMAT_STRCD:
+			ok = encode_file_str_ext(&args, &decoder, out_fp, &hooks);
+			break;
+		case FORMAT_STRV:
+			ok = encode_file_strv_ext(&args, &decoder, out_fp, &hooks);
+			break;
+		case FORMAT_SBS:
+			ok = encode_file_sbs_ext(&args, &decoder, out_fp, &hooks);
+			break;
+		default:
+			ok = false;
+			snprintf(enc_err, sizeof(enc_err), "Unsupported format: %d", (int)args.format);
+			break;
 	}
 
-	if (out != NULL) {
-		memset(out, 0, sizeof(*out));
-		out->final_width = settings.video_width;
-		out->final_height = settings.video_height;
-		out->frames_decoded = settings.frames_decoded;
-		out->frames_dropped = settings.frames_dropped;
-		out->frames_duplicated = settings.frames_duplicated;
-		out->frames_encoded = settings.frames_encoded;
-		out->container_frame_count = settings.container_frame_count;
-		out->sectors_written = settings.sectors_written;
-		out->audio_sectors_written = settings.audio_sectors_written;
-		out->video_sectors_written = settings.video_sectors_written;
-		out->bytes_written = settings.bytes_written;
-		out->avg_quant_scale = settings.state_vid.frame_index > 0
-			? (double)settings.state_vid.quant_scale_sum / (double)settings.state_vid.frame_index
-			: 0.0;
-		out->elapsed_us = monotonic_us_now() - settings.start_monotonic_us;
+	int flush_rc = fflush(out_fp);
+	long out_bytes = 0;
+	if (fseek(out_fp, 0, SEEK_END) == 0) {
+		out_bytes = ftell(out_fp);
+	}
+	fclose(out_fp);
+	close_av_data(&decoder);
+
+	av_freep(&custom_pb->buffer);
+	avio_context_free(&custom_pb);
+	if (avio_ctx) {
+		if (avio_ctx->dup_fd >= 0) close(avio_ctx->dup_fd);
+		free(avio_ctx);
 	}
 
-cleanup:
-	if (output != NULL) {
-		fclose(output);
-		output = NULL;
+	if (hooks.cancelled || psxavenc_is_cancelled()) {
+		psxavenc_error_set(err, PSXAVENC_CANCELLED, "encode", hooks.frames_or_blocks_written, hooks.sectors_written, 0, 0,
+		                   "Encoding cancelled by user");
+		return PSXAVENC_CANCELLED;
 	}
-	close_av_data(&settings);
-	psxavenc_log_uninstall();
-	pthread_mutex_unlock(&g_job_mutex);
-	return final_status;
+	if (!ok || flush_rc != 0) {
+		psxavenc_error_set(err, PSXAVENC_ENCODE_ERROR, "encode", hooks.frames_or_blocks_written, hooks.sectors_written,
+		                   (flush_rc != 0) ? errno : 0, 0,
+		                   "%s", enc_err[0] ? enc_err : "Encoding failed");
+		return PSXAVENC_ENCODE_ERROR;
+	}
+
+	psxavenc_progress_t final_stats;
+	memset(&final_stats, 0, sizeof(final_stats));
+	final_stats.bytes_written = out_bytes > 0 ? out_bytes : 0;
+	final_stats.frames_written = hooks.frames_or_blocks_written;
+	final_stats.sectors_written = hooks.sectors_written;
+	final_stats.avg_qscale = hooks.avg_qscale;
+	final_stats.elapsed_sec = monotonic_sec() - t0;
+	final_stats.media_sec = bridge.last_progress.media_sec;
+	final_stats.total_duration_sec = duration_sec;
+	final_stats.progress_percent = 100;
+	snprintf(final_stats.stage, sizeof(final_stats.stage), "done");
+
+	if (on_progress) on_progress(&final_stats, user_data);
+	if (out_stats) *out_stats = final_stats;
+	return PSXAVENC_OK;
+}
+
+static bool has_encoder(const char *name) {
+	return avcodec_find_encoder_by_name(name) != NULL;
+}
+
+static bool has_muxer(const char *name) {
+	return av_guess_format(name, NULL, NULL) != NULL;
+}
+
+void psxavenc_get_build_info_json(char *out_buf, size_t out_size) {
+	if (!out_buf || out_size == 0) return;
+	snprintf(out_buf, out_size,
+	         "{"
+	         "\"upstreamRepo\":\"John-Spier/psxavenc-adp\","
+	         "\"upstreamCommit\":\"%s\","
+	         "\"upstreamTag\":\"0.3.2\","
+	         "\"abi\":\"%s\","
+	         "\"ffmpegVersion\":\"%s\","
+	         "\"libavformat\":\"%u.%u.%u\","
+	         "\"libavcodec\":\"%u.%u.%u\","
+	         "\"libavutil\":\"%u.%u.%u\","
+	         "\"libswresample\":\"%u.%u.%u\","
+	         "\"libswscale\":\"%u.%u.%u\","
+	         "\"strspuSupported\":false,"
+	         "\"adpSupported\":true,"
+	         "\"strvSupported\":true,"
+	         "\"bsCodecs\":[\"v2\",\"v3\",\"v3dc\"],"
+	         "\"license\":\"zlib (psxavenc-adp) + LGPLv2.1+ (FFmpeg 8.0.1)\""
+	         "}",
+	         PSXAVENC_UPSTREAM_COMMIT,
+	         PSXAVENC_ABI,
+	         av_version_info(),
+	         AV_VERSION_MAJOR(avformat_version()), AV_VERSION_MINOR(avformat_version()), AV_VERSION_MICRO(avformat_version()),
+	         AV_VERSION_MAJOR(avcodec_version()), AV_VERSION_MINOR(avcodec_version()), AV_VERSION_MICRO(avcodec_version()),
+	         AV_VERSION_MAJOR(avutil_version()), AV_VERSION_MINOR(avutil_version()), AV_VERSION_MICRO(avutil_version()),
+	         AV_VERSION_MAJOR(swresample_version()), AV_VERSION_MINOR(swresample_version()), AV_VERSION_MICRO(swresample_version()),
+	         AV_VERSION_MAJOR(swscale_version()), AV_VERSION_MINOR(swscale_version()), AV_VERSION_MICRO(swscale_version()));
+}
+
+void psxavenc_get_converter_caps_json(char *out_buf, size_t out_size) {
+	if (!out_buf || out_size == 0) return;
+	snprintf(out_buf, out_size,
+	         "{"
+	         "\"videoEncoders\":{"
+	         "\"mpeg4\":%s,"
+	         "\"mjpeg\":%s,"
+	         "\"mpeg1video\":%s,"
+	         "\"mpeg2video\":%s,"
+	         "\"ffv1\":%s,"
+	         "\"rawvideo\":%s,"
+	         "\"png\":%s,"
+	         "\"libx264\":%s,"
+	         "\"libvpx\":%s,"
+	         "\"libvpx-vp9\":%s"
+	         "},"
+	         "\"audioEncoders\":{"
+	         "\"aac\":%s,"
+	         "\"flac\":%s,"
+	         "\"opus\":%s,"
+	         "\"vorbis\":%s,"
+	         "\"alac\":%s,"
+	         "\"mp2\":%s,"
+	         "\"pcm_s16le\":%s,"
+	         "\"pcm_s16be\":%s,"
+	         "\"libmp3lame\":%s,"
+	         "\"libopus\":%s"
+	         "},"
+	         "\"muxers\":{"
+	         "\"mp4\":%s,"
+	         "\"matroska\":%s,"
+	         "\"mov\":%s,"
+	         "\"avi\":%s,"
+	         "\"webm\":%s,"
+	         "\"mpegts\":%s,"
+	         "\"wav\":%s,"
+	         "\"flac\":%s,"
+	         "\"mp3\":%s,"
+	         "\"adts\":%s,"
+	         "\"ipod\":%s,"
+	         "\"ogg\":%s,"
+	         "\"opus\":%s,"
+	         "\"aiff\":%s"
+	         "}"
+	         "}",
+	         has_encoder("mpeg4") ? "true" : "false",
+	         has_encoder("mjpeg") ? "true" : "false",
+	         has_encoder("mpeg1video") ? "true" : "false",
+	         has_encoder("mpeg2video") ? "true" : "false",
+	         has_encoder("ffv1") ? "true" : "false",
+	         has_encoder("rawvideo") ? "true" : "false",
+	         has_encoder("png") ? "true" : "false",
+	         has_encoder("libx264") ? "true" : "false",
+	         has_encoder("libvpx") ? "true" : "false",
+	         has_encoder("libvpx-vp9") ? "true" : "false",
+	         has_encoder("aac") ? "true" : "false",
+	         has_encoder("flac") ? "true" : "false",
+	         has_encoder("opus") ? "true" : "false",
+	         has_encoder("vorbis") ? "true" : "false",
+	         has_encoder("alac") ? "true" : "false",
+	         has_encoder("mp2") ? "true" : "false",
+	         has_encoder("pcm_s16le") ? "true" : "false",
+	         has_encoder("pcm_s16be") ? "true" : "false",
+	         has_encoder("libmp3lame") ? "true" : "false",
+	         has_encoder("libopus") ? "true" : "false",
+	         has_muxer("mp4") ? "true" : "false",
+	         has_muxer("matroska") ? "true" : "false",
+	         has_muxer("mov") ? "true" : "false",
+	         has_muxer("avi") ? "true" : "false",
+	         has_muxer("webm") ? "true" : "false",
+	         has_muxer("mpegts") ? "true" : "false",
+	         has_muxer("wav") ? "true" : "false",
+	         has_muxer("flac") ? "true" : "false",
+	         has_muxer("mp3") ? "true" : "false",
+	         has_muxer("adts") ? "true" : "false",
+	         has_muxer("ipod") ? "true" : "false",
+	         has_muxer("ogg") ? "true" : "false",
+	         has_muxer("opus") ? "true" : "false",
+	         has_muxer("aiff") ? "true" : "false");
 }

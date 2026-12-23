@@ -1,0 +1,26 @@
+PSX/PS1 Video Encoder & Converter - Application License Notice
+==============================================================
+
+Application ID: com.csj486.psxencoderandroidv1
+Project Name: PSX/PS1 Video Encoder & Converter
+Creator: RiziqMaulana (CSJArchive / CSJA / CSJ486)
+
+Application License: Not yet specified.
+
+Scope:
+This notice applies to the Android application code, Kotlin/Compose/Holo UI
+sources, JNI wrapper modules, resources, and build/test scripts in this
+repository authored independently of third-party upstream projects.
+
+Until the repository owner explicitly chooses and publishes a specific license
+for this application wrapper code, no separate application license has been
+selected or granted beyond any rights provided under applicable law or separate
+agreement.
+
+Important Distinction:
+Third-party open-source components bundled or compiled into the application
+remain governed strictly by their own respective licenses:
+- Upstream psxavenc-adp / libpsxav: zlib-style license (see LICENSE-PSXAVENC.txt)
+- FFmpeg 8.0.1 static libraries: GNU LGPL v2.1 or later (see LICENSE-FFMPEG.txt)
+- AndroidX / Jetpack / Kotlin stdlib / Compose / Coroutines: Apache License 2.0
+  (see LICENSE-THIRD-PARTY.txt and licenses/third-party/APACHE-2.0.txt)

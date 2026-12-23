@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "PSX Video Encoder"
+rootProject.name = "PSX Video Encoder & Converter"
 
 include(":app")

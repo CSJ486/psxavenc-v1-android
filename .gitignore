@@ -1,19 +1,70 @@
+# IDE & OS
 *.iml
-.gradle
-.kotlin
+.DS_Store
 /local.properties
+local.properties
 /.idea/caches
 /.idea/libraries
 /.idea/modules.xml
 /.idea/workspace.xml
 /.idea/navEditor.xml
 /.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
-local.properties
 .env
 debug.keystore
+*.jks
+*.apk
+*.aab
+*.apks
+*.zip
+
+# FFmpeg downloaded source
+ffmpeg-8.0.1/
+ffmpeg-source/
+third_party/ffmpeg/
+.ffmpeg-src/
+
+# FFmpeg archives
+*.tar.xz
+*.tar.xz.asc
+ffmpeg-8.0.1.tar.xz
+ffmpeg-8.0.1.tar.xz.asc
+
+# Native build outputs
+.build/
+build/ffmpeg/
+ffmpeg-build/
+.ffmpeg-build/
+app/src/main/cpp/ffmpeg-android/
+ffbuild/
+build-host/
+.build-outputs/
 .android-preview/
+
+# Compiled FFmpeg & C/C++ artifacts
+*.o
+*.a
+*.lo
+*.d
+
+# Generated Android build outputs
+.gradle/
+.kotlin/
+/build/
+**/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+
+# PS1 emulator runtime/cache artifacts (keep verification_summary.txt & source scripts)
+tests/ps1-emulator/.cache/
+tests/ps1-emulator/fixtures/
+tests/ps1-emulator/results/*.bin
+tests/ps1-emulator/results/*.cue
+tests/ps1-emulator/results/*.mov
+tests/ps1-emulator/results/*.wav
+tests/ps1-emulator/results/*.png
+tests/ps1-emulator/results/*.log
+tests/ps1-emulator/results/conv_*
+tests/ps1-emulator/test-player/player.elf
+tests/ps1-emulator/test-player/player.bin
+tests/ps1-emulator/test-player/PLAYER.EXE

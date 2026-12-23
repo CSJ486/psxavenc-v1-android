@@ -39,6 +39,30 @@ static int avio_fd_read(void *opaque, uint8_t *buf, int buf_size) {
 	}
 }
 
+static int avio_fd_write(void *opaque, const uint8_t *buf, int buf_size) {
+	psxavenc_avio_fd_ctx_t *ctx = (psxavenc_avio_fd_ctx_t *)opaque;
+	if (ctx == NULL || ctx->dup_fd < 0) {
+		return AVERROR(EBADF);
+	}
+	int written = 0;
+	while (written < buf_size) {
+		if (psxavenc_is_cancelled()) {
+			return AVERROR_EXIT;
+		}
+		ssize_t n = write(ctx->dup_fd, buf + written, (size_t)(buf_size - written));
+		if (n > 0) {
+			written += (int)n;
+			ctx->bytes_written += n;
+			continue;
+		}
+		if (n < 0 && errno == EINTR) {
+			continue;
+		}
+		return AVERROR(errno ? errno : EIO);
+	}
+	return written;
+}
+
 static int64_t avio_fd_seek(void *opaque, int64_t offset, int whence) {
 	psxavenc_avio_fd_ctx_t *ctx = (psxavenc_avio_fd_ctx_t *)opaque;
 	if (ctx == NULL || ctx->dup_fd < 0) {
@@ -90,8 +114,7 @@ psxavenc_status_t psxavenc_avio_open_fd(int in_fd, const char *name_hint, AVForm
 		int e = errno;
 		close(dup_fd);
 		psxavenc_error_set(err, PSXAVENC_INPUT_UNSUPPORTED, "avio_open", -1, -1, e, 0,
-		                   "Input descriptor is not seekable (%s); copy input to cache before opening",
-		                   strerror(e));
+		                   "Input descriptor is not seekable (%s)", strerror(e));
 		return PSXAVENC_INPUT_UNSUPPORTED;
 	}
 
@@ -121,15 +144,7 @@ psxavenc_status_t psxavenc_avio_open_fd(int in_fd, const char *name_hint, AVForm
 		return PSXAVENC_OUT_OF_MEMORY;
 	}
 
-	AVIOContext *avio = avio_alloc_context(
-		avio_buf,
-		AVIO_FD_BUFFER_SIZE,
-		0,
-		ctx,
-		avio_fd_read,
-		NULL,
-		avio_fd_seek
-	);
+	AVIOContext *avio = avio_alloc_context(avio_buf, AVIO_FD_BUFFER_SIZE, 0, ctx, avio_fd_read, NULL, avio_fd_seek);
 	if (avio == NULL) {
 		av_free(avio_buf);
 		close(dup_fd);
@@ -177,8 +192,7 @@ psxavenc_status_t psxavenc_avio_open_fd(int in_fd, const char *name_hint, AVForm
 			psxavenc_error_set(err, PSXAVENC_CANCELLED, "avio_open", -1, -1, 0, ret, "Cancelled while opening input");
 			return PSXAVENC_CANCELLED;
 		}
-		psxavenc_error_set(err, PSXAVENC_INPUT_OPEN_FAILED, "avio_open", -1, -1, 0, ret,
-		                   "Could not open input stream");
+		psxavenc_error_set(err, PSXAVENC_INPUT_OPEN_FAILED, "avio_open", -1, -1, 0, ret, "Could not open input stream");
 		return PSXAVENC_INPUT_OPEN_FAILED;
 	}
 
@@ -197,8 +211,7 @@ psxavenc_status_t psxavenc_avio_open_fd(int in_fd, const char *name_hint, AVForm
 			psxavenc_error_set(err, PSXAVENC_CANCELLED, "stream_info", -1, -1, 0, ret, "Cancelled while probing input");
 			return PSXAVENC_CANCELLED;
 		}
-		psxavenc_error_set(err, PSXAVENC_INPUT_UNSUPPORTED, "stream_info", -1, -1, 0, ret,
-		                   "Could not probe stream info");
+		psxavenc_error_set(err, PSXAVENC_INPUT_UNSUPPORTED, "stream_info", -1, -1, 0, ret, "Could not probe stream info");
 		return PSXAVENC_INPUT_UNSUPPORTED;
 	}
 
@@ -216,6 +229,82 @@ void psxavenc_avio_close_fd(AVFormatContext **fmt, psxavenc_avio_fd_ctx_t **ctx)
 			av_freep(&pb->buffer);
 			avio_context_free(&pb);
 		}
+	}
+	if (ctx != NULL && *ctx != NULL) {
+		if ((*ctx)->dup_fd >= 0) {
+			close((*ctx)->dup_fd);
+			(*ctx)->dup_fd = -1;
+		}
+		free(*ctx);
+		*ctx = NULL;
+	}
+}
+
+psxavenc_status_t psxavenc_avio_open_fd_write(int out_fd, AVIOContext **out_pb,
+                                              psxavenc_avio_fd_ctx_t **out_ctx, psxavenc_error_t *err) {
+	if (out_pb == NULL || out_ctx == NULL || out_fd < 0) {
+		psxavenc_error_set(err, PSXAVENC_INVALID_ARGUMENT, "avio_write_open", -1, -1, EINVAL, 0,
+		                   "Invalid output file descriptor");
+		return PSXAVENC_INVALID_ARGUMENT;
+	}
+	*out_pb = NULL;
+	*out_ctx = NULL;
+
+	int dup_fd = dup(out_fd);
+	if (dup_fd < 0) {
+		int e = errno;
+		psxavenc_error_set(err, PSXAVENC_OUTPUT_OPEN_FAILED, "avio_write_open", -1, -1, e, 0,
+		                   "dup() failed on output descriptor: %s", strerror(e));
+		return PSXAVENC_OUTPUT_OPEN_FAILED;
+	}
+
+	if (ftruncate(dup_fd, 0) < 0) {
+		// Non-fatal on pipes/streams.
+	}
+	bool seekable = (lseek(dup_fd, 0, SEEK_SET) == 0);
+
+	psxavenc_avio_fd_ctx_t *ctx = (psxavenc_avio_fd_ctx_t *)calloc(1, sizeof(*ctx));
+	if (!ctx) {
+		close(dup_fd);
+		psxavenc_error_set(err, PSXAVENC_OUT_OF_MEMORY, "avio_write_open", -1, -1, ENOMEM, 0,
+		                   "Out of memory allocating write AVIO context");
+		return PSXAVENC_OUT_OF_MEMORY;
+	}
+	ctx->dup_fd = dup_fd;
+	ctx->seekable = seekable;
+	ctx->size = -1;
+
+	unsigned char *avio_buf = (unsigned char *)av_malloc(AVIO_FD_BUFFER_SIZE);
+	if (!avio_buf) {
+		close(dup_fd);
+		free(ctx);
+		psxavenc_error_set(err, PSXAVENC_OUT_OF_MEMORY, "avio_write_open", -1, -1, ENOMEM, 0,
+		                   "Out of memory allocating write AVIO buffer");
+		return PSXAVENC_OUT_OF_MEMORY;
+	}
+
+	AVIOContext *pb = avio_alloc_context(
+		avio_buf, AVIO_FD_BUFFER_SIZE, 1, ctx, NULL, avio_fd_write, seekable ? avio_fd_seek : NULL
+	);
+	if (!pb) {
+		av_free(avio_buf);
+		close(dup_fd);
+		free(ctx);
+		psxavenc_error_set(err, PSXAVENC_OUT_OF_MEMORY, "avio_write_open", -1, -1, ENOMEM, 0,
+		                   "avio_alloc_context() failed for output");
+		return PSXAVENC_OUT_OF_MEMORY;
+	}
+	pb->seekable = seekable ? AVIO_SEEKABLE_NORMAL : 0;
+	*out_pb = pb;
+	*out_ctx = ctx;
+	return PSXAVENC_OK;
+}
+
+void psxavenc_avio_close_fd_write(AVIOContext **pb, psxavenc_avio_fd_ctx_t **ctx) {
+	if (pb != NULL && *pb != NULL) {
+		avio_flush(*pb);
+		av_freep(&(*pb)->buffer);
+		avio_context_free(pb);
 	}
 	if (ctx != NULL && *ctx != NULL) {
 		if ((*ctx)->dup_fd >= 0) {

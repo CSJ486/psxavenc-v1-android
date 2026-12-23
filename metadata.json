@@ -1,6 +1,6 @@
 {
-  "name": "PSX Video Encoder",
-  "description": "Android frontend and NDK native library wrapper for ggieggie/psxavenc-hd with batch encoding, built-in output verifier, and FFmpeg LGPL support.",
+  "name": "PSX Video Encoder & Converter",
+  "description": "Offline Android PSX/PS1 encoder and multimedia converter (com.csj486.psxencoderandroidv1) by RiziqMaulana based on John-Spier/psxavenc-adp with Holo Dark UI, Material 3 Compose About screen, NDK JNI bridge, and FFmpeg 8.0.1.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/holo_bg">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="12dp">
+
+        <!-- Build & Native Info -->
+        <TextView style="@style/HoloSectionHeader" android:text="@string/settings_build_header" />
+        <View android:layout_width="match_parent" android:layout_height="2dp" android:background="@color/holo_blue" />
+
+        <TextView
+            android:id="@+id/tv_settings_build_info"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/holo_console"
+            android:padding="10dp"
+            android:fontFamily="monospace"
+            android:textSize="11sp"
+            android:textColor="@color/holo_text_primary"
+            android:text="Loading native metadata…" />
+
+        <Button
+            android:id="@+id/btn_settings_refresh"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/holo_btn"
+            android:text="@string/action_refresh"
+            android:textSize="12sp"
+            android:textColor="@color/holo_text_primary" />
+
+        <!-- Built-in Verifier -->
+        <TextView style="@style/HoloSectionHeader" android:layout_marginTop="14dp" android:text="@string/settings_verify_header" />
+        <View android:layout_width="match_parent" android:layout_height="2dp" android:background="@color/holo_blue" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="@drawable/holo_panel"
+            android:padding="10dp"
+            android:layout_marginTop="6dp">
+
+            <TextView style="@style/HoloLabel" android:text="Expected Format" />
+            <Spinner android:id="@+id/spinner_verify_format" android:layout_width="match_parent" android:layout_height="48dp" />
+
+            <CheckBox
+                android:id="@+id/cb_verify_ecc"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:checked="true"
+                android:text="Check CD-ROM Mode 2 EDC checksums"
+                android:textSize="12sp"
+                android:textColor="@color/holo_text_primary" />
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="4dp">
+                <Button
+                    android:id="@+id/btn_settings_verify"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="4dp"
+                    android:background="@drawable/holo_btn_primary"
+                    android:text="@string/action_verify_file"
+                    android:textSize="12sp"
+                    android:textColor="@color/holo_text_primary" />
+
+                <Button
+                    android:id="@+id/btn_settings_selftest"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="4dp"
+                    android:background="@drawable/holo_btn"
+                    android:text="@string/action_generate_sample"
+                    android:textSize="12sp"
+                    android:textColor="@color/holo_text_primary" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tv_verify_summary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:fontFamily="monospace"
+                android:textSize="11sp"
+                android:textColor="@color/holo_text_secondary"
+                android:text="No verification run yet." />
+
+            <LinearLayout
+                android:id="@+id/container_verify_issues"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:layout_marginTop="6dp" />
+        </LinearLayout>
+
+        <!-- Licenses & Upstream -->
+        <TextView style="@style/HoloSectionHeader" android:layout_marginTop="14dp" android:text="@string/settings_notices_header" />
+        <View android:layout_width="match_parent" android:layout_height="2dp" android:background="@color/holo_blue" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/holo_panel"
+            android:padding="10dp"
+            android:fontFamily="monospace"
+            android:textSize="11sp"
+            android:textColor="@color/holo_text_secondary"
+            android:text="App ID:   com.csj486.psxencoderandroidv1\nCreator:  RiziqMaulana (CSJArchive / CSJA / CSJ486)\nUpstream: github.com/John-Spier/psxavenc-adp\nCommit:   d014a2f322238f31ae46304f37f6dc69241372a6 (v0.3.2)\nLicense:  Not yet specified (see App Licenses)\nMedia:    FFmpeg 8.0.1 (LGPLv2.1+, --disable-gpl --disable-nonfree)\nUI:       Holo Dark XML + Material 3 Compose About\nTarget:   minSdk 23 / targetSdk 28 / compileSdk 36\nABIs:     armeabi-v7a, arm64-v8a, x86, x86_64" />
+
+        <Button
+            android:id="@+id/btn_settings_about"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/holo_btn_primary"
+            android:text="@string/action_open_about"
+            android:textSize="12sp"
+            android:textColor="@color/holo_text_primary" />
+
+    </LinearLayout>
+</ScrollView>

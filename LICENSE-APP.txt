@@ -1,4 +1,7 @@
-No license has been chosen yet by the repository owner for the Android wrapper source code in this project (app/src/main/java/**, app/src/main/cpp/android/**, app/src/main/cpp/host/**, app/src/main/res/**, and build scripts).
+Application License: Not yet specified.
 
-Upstream C encoder sources under app/src/main/cpp/psxavenc-hd/ remain under their zlib-style license (see app/src/main/cpp/psxavenc-hd/LICENSE).
-FFmpeg components compiled via tools/build-ffmpeg-android.sh remain subject to GNU LGPL v2.1+ (see docs/THIRD_PARTY_NOTICES.md).
+No license has been chosen yet by the repository owner (RiziqMaulana / CSJArchive / CSJA / CSJ486) for the Android application wrapper source code in this project (app/src/main/java/**, app/src/main/cpp/android/**, app/src/main/cpp/host/**, app/src/main/res/**, and build scripts).
+
+See licenses/LICENSE-APPLICATION.txt for full scope details.
+Upstream C encoder sources under app/src/main/cpp/psxavenc-adp/ remain under their zlib license (see licenses/LICENSE-PSXAVENC.txt).
+FFmpeg 8.0.1 static libraries compiled via tools/build-ffmpeg-android.sh remain subject to GNU LGPL v2.1+ (see licenses/LICENSE-FFMPEG.txt).

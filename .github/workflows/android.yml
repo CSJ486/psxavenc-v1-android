@@ -2,6 +2,12 @@ name: Android, Native ABI, Emulator & Host CI
 
 on:
   workflow_dispatch:
+    inputs:
+      force_rebuild_ffmpeg:
+        description: 'Bypass cache and rebuild FFmpeg 8.0.1 from source for all 4 ABIs'
+        required: false
+        type: boolean
+        default: false
   push:
     tags:
       - 'v*'
@@ -41,14 +47,25 @@ jobs:
 
       - name: Cache FFmpeg ${{ env.FFMPEG_VERSION }} source tarball
         id: cache-ffmpeg-dl
+        if: inputs.force_rebuild_ffmpeg != true
         uses: actions/cache@v4
         with:
           path: .build/ffmpeg/downloads
           key: ffmpeg-dl-${{ env.FFMPEG_VERSION }}-${{ hashFiles('tools/ffmpeg.lock') }}
 
       - name: Download and verify FFmpeg ${{ env.FFMPEG_VERSION }} source tarball
-        if: steps.cache-ffmpeg-dl.outputs.cache-hit != 'true'
+        if: inputs.force_rebuild_ffmpeg == true || steps.cache-ffmpeg-dl.outputs.cache-hit != 'true'
         run: ./scripts/build-ffmpeg-android.sh --download-only
+
+      - name: Report FFmpeg source status
+        run: |
+          if [ "${{ inputs.force_rebuild_ffmpeg == true }}" = "true" ]; then
+            echo "Fresh download forced (force_rebuild_ffmpeg=true)."
+          elif [ "${{ steps.cache-ffmpeg-dl.outputs.cache-hit }}" = "true" ]; then
+            echo "::notice::FFmpeg ${{ env.FFMPEG_VERSION }} source tarball restored from cache — download step was skipped intentionally."
+          else
+            echo "FFmpeg ${{ env.FFMPEG_VERSION }} source tarball downloaded and SHA-256 verified."
+          fi
 
   ffmpeg-build:
     name: Build & Cache FFmpeg 8.0.1 (${{ matrix.abi }})
@@ -65,20 +82,21 @@ jobs:
 
       - name: Cache compiled FFmpeg ${{ env.FFMPEG_VERSION }} (${{ matrix.abi }})
         id: cache-ffmpeg-abi
+        if: inputs.force_rebuild_ffmpeg != true
         uses: actions/cache@v4
         with:
           path: .build/ffmpeg/${{ matrix.abi }}
           key: ffmpeg-abi-${{ env.FFMPEG_VERSION }}-ndk${{ env.NDK_VERSION }}-api${{ env.ANDROID_API_LEVEL }}-${{ matrix.abi }}-${{ hashFiles('tools/ffmpeg.lock', 'scripts/build-ffmpeg-android.sh') }}
 
       - name: Restore cached FFmpeg ${{ env.FFMPEG_VERSION }} source tarball
-        if: steps.cache-ffmpeg-abi.outputs.cache-hit != 'true'
+        if: inputs.force_rebuild_ffmpeg == true || steps.cache-ffmpeg-abi.outputs.cache-hit != 'true'
         uses: actions/cache/restore@v4
         with:
           path: .build/ffmpeg/downloads
           key: ffmpeg-dl-${{ env.FFMPEG_VERSION }}-${{ hashFiles('tools/ffmpeg.lock') }}
 
       - name: Set up Android NDK ${{ env.NDK_VERSION }}
-        if: steps.cache-ffmpeg-abi.outputs.cache-hit != 'true'
+        if: inputs.force_rebuild_ffmpeg == true || steps.cache-ffmpeg-abi.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
@@ -95,15 +113,27 @@ jobs:
           "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "ndk;${NDK_VERSION}"
 
       - name: Build static LGPL FFmpeg ${{ env.FFMPEG_VERSION }} (${{ matrix.abi }})
-        if: steps.cache-ffmpeg-abi.outputs.cache-hit != 'true'
+        if: inputs.force_rebuild_ffmpeg == true || steps.cache-ffmpeg-abi.outputs.cache-hit != 'true'
         run: |
           chmod +x scripts/build-ffmpeg-android.sh
           ./scripts/build-ffmpeg-android.sh --abi "${{ matrix.abi }}" --jobs "$(nproc)"
 
       - name: Verify compiled FFmpeg headers and static libraries (${{ matrix.abi }})
         run: |
+          set -euo pipefail
           chmod +x scripts/build-ffmpeg-android.sh
           ./scripts/build-ffmpeg-android.sh --verify-libs --abi "${{ matrix.abi }}"
+          SOURCE_MODE="Built fresh"
+          if [ "${{ inputs.force_rebuild_ffmpeg != true && steps.cache-ffmpeg-abi.outputs.cache-hit == 'true' }}" = "true" ]; then
+            SOURCE_MODE="Restored from cache (already compiled & verified)"
+            echo "::notice::FFmpeg ${{ env.FFMPEG_VERSION }} (${{ matrix.abi }}) restored from cache — rebuild step was skipped intentionally because all 5 static libraries matched the lockfile."
+          fi
+          {
+            echo "### FFmpeg ${{ env.FFMPEG_VERSION }} — \`${{ matrix.abi }}\`"
+            echo "- **Status:** ${SOURCE_MODE}"
+            echo "- **Static libraries verified:** \`libavformat.a\`, \`libavcodec.a\`, \`libswresample.a\`, \`libswscale.a\`, \`libavutil.a\`"
+            ls -lh ".build/ffmpeg/${{ matrix.abi }}/lib/"*.a | awk '{print "  - `" $9 "` (" $5 ")"}'
+          } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Upload FFmpeg configure log on failure
         if: failure()

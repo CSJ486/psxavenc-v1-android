@@ -33,6 +33,11 @@ on:
         required: false
         type: boolean
         default: false
+      force_rebuild_ffmpeg:
+        description: 'Bypass cache and rebuild FFmpeg 8.0.1 from source for all 4 ABIs'
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -77,6 +82,7 @@ jobs:
 
       - name: Restore cached FFmpeg static libraries (arm64-v8a)
         id: ff_arm64
+        if: inputs.force_rebuild_ffmpeg != true
         uses: actions/cache@v4
         with:
           path: .build/ffmpeg/arm64-v8a
@@ -84,6 +90,7 @@ jobs:
 
       - name: Restore cached FFmpeg static libraries (armeabi-v7a)
         id: ff_arm32
+        if: inputs.force_rebuild_ffmpeg != true
         uses: actions/cache@v4
         with:
           path: .build/ffmpeg/armeabi-v7a
@@ -91,6 +98,7 @@ jobs:
 
       - name: Restore cached FFmpeg static libraries (x86)
         id: ff_x86
+        if: inputs.force_rebuild_ffmpeg != true
         uses: actions/cache@v4
         with:
           path: .build/ffmpeg/x86
@@ -98,6 +106,7 @@ jobs:
 
       - name: Restore cached FFmpeg static libraries (x86_64)
         id: ff_x86_64
+        if: inputs.force_rebuild_ffmpeg != true
         uses: actions/cache@v4
         with:
           path: .build/ffmpeg/x86_64
@@ -106,6 +115,7 @@ jobs:
       - name: Restore or cache FFmpeg source tarball
         id: cache-ffmpeg-dl
         if: >-
+          inputs.force_rebuild_ffmpeg == true ||
           steps.ff_arm64.outputs.cache-hit != 'true' ||
           steps.ff_arm32.outputs.cache-hit != 'true' ||
           steps.ff_x86.outputs.cache-hit != 'true' ||
@@ -152,6 +162,12 @@ jobs:
             fi
           done
           ./scripts/build-ffmpeg-android.sh --verify-libs
+          {
+            echo "### FFmpeg ${{ env.FFMPEG_VERSION }} Static Libraries (Encoder & Converter)"
+            for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+              echo "- **\`${abi}\`**: verified (\`libavformat.a\`, \`libavcodec.a\`, \`libswresample.a\`, \`libswscale.a\`, \`libavutil.a\`)"
+            done
+          } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Prepare debug and release signing keystores
         id: signing

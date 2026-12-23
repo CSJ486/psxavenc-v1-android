@@ -85,7 +85,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectTab(index: Int) {
-        _selectedTab.value = index.coerceIn(0, 3)
+        _selectedTab.value = index.coerceIn(0, 4)
     }
 
     fun refreshNativeStatus() {

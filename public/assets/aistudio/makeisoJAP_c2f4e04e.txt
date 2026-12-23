@@ -1,0 +1,7 @@
+copy /b ntsc.exe psx.exe
+buildcd -imovie.img moviejap.cti
+stripiso 2352 movie.img temp.bin
+copy /b infojap.dat+temp.bin movie.bin
+del movie.img
+del temp.bin
+

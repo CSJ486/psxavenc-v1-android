@@ -1,0 +1,4 @@
+PiMP CI Synthetic Disc Verification (NO Sony proprietary data)
+e71a4ae8cd1ed88cc8b5ac25dd20f8dd59a36e07e63a04e78cf6ea0d3b8c0a40  pimp-test-usa.bin  (188 sectors, region=usa, ref_exe=ntsc.exe, ref_info=infousa.dat)
+ff3741df6cd0a88cc2d19822cce5fdbe043db106776e5c9bc3208ec54e34eb1b  pimp-test-europe.bin  (188 sectors, region=europe, ref_exe=pal.exe, ref_info=infoeur.dat)
+2978fb4df7744f91a31eb5f99f867d0f480440fb96b95d235b3d9f718c8d5652  pimp-test-japan.bin  (188 sectors, region=japan, ref_exe=ntsc.exe, ref_info=infojap.dat)

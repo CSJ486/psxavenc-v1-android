@@ -354,7 +354,10 @@ static void idct_8x8(const int32_t coeff[64], int16_t out[64]) {
 			for (int v = 0; v < 8; v++) {
 				sum += tmp[v * 8 + x] * g_idct_cos[v][y];
 			}
-			out[y * 8 + x] = (int16_t)lrintf(sum * 0.25f);
+			/* PSX MDEC / FFmpeg DCT coefficients are scaled 8x relative to the
+			 * orthonormal 2D DCT (dc * quant_dec[0] * 8), so divide by 8 here
+			 * (0.25f / 8.0f = 0.03125f). */
+			out[y * 8 + x] = (int16_t)lrintf(sum * 0.03125f);
 		}
 	}
 }

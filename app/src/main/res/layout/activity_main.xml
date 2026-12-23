@@ -173,6 +173,33 @@
         <View android:layout_width="1dp" android:layout_height="24dp" android:layout_gravity="center_vertical" android:background="@color/holo_divider" />
 
         <LinearLayout
+            android:id="@+id/tab_pimp"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:clickable="true"
+            android:focusable="true"
+            android:background="?android:attr/selectableItemBackground">
+            <TextView
+                android:id="@+id/tab_pimp_text"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="@string/tab_pimp"
+                style="@style/HoloTabText"
+                android:textColor="@color/holo_text_secondary" />
+            <View
+                android:id="@+id/tab_pimp_indicator"
+                android:layout_width="match_parent"
+                android:layout_height="4dp"
+                android:background="@android:color/transparent" />
+        </LinearLayout>
+
+        <View android:layout_width="1dp" android:layout_height="24dp" android:layout_gravity="center_vertical" android:background="@color/holo_divider" />
+
+        <LinearLayout
             android:id="@+id/tab_settings"
             android:layout_width="0dp"
             android:layout_height="match_parent"

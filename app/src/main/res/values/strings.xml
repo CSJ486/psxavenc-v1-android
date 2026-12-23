@@ -6,6 +6,7 @@
     <string name="tab_home">Home</string>
     <string name="tab_encoder">Encoder</string>
     <string name="tab_converter">Converter</string>
+    <string name="tab_pimp">PiMP</string>
     <string name="tab_settings">Settings</string>
 
     <string name="action_add_files">Add Files</string>

@@ -14,6 +14,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.csj486.psxencoderandroidv1.R
 import com.csj486.psxencoderandroidv1.about.AboutActivity
+import com.csj486.psxencoderandroidv1.pimp.PimpFragment
 import com.csj486.psxencoderandroidv1.ui.ConverterFragment
 import com.csj486.psxencoderandroidv1.ui.EncoderFragment
 import com.csj486.psxencoderandroidv1.ui.HomeFragment
@@ -47,6 +48,7 @@ class MainActivity : FragmentActivity() {
             Triple(findViewById(R.id.tab_home), findViewById(R.id.tab_home_text), findViewById(R.id.tab_home_indicator)),
             Triple(findViewById(R.id.tab_encoder), findViewById(R.id.tab_encoder_text), findViewById(R.id.tab_encoder_indicator)),
             Triple(findViewById(R.id.tab_converter), findViewById(R.id.tab_converter_text), findViewById(R.id.tab_converter_indicator)),
+            Triple(findViewById(R.id.tab_pimp), findViewById(R.id.tab_pimp_text), findViewById(R.id.tab_pimp_indicator)),
             Triple(findViewById(R.id.tab_settings), findViewById(R.id.tab_settings_text), findViewById(R.id.tab_settings_indicator))
         )
 
@@ -98,6 +100,7 @@ class MainActivity : FragmentActivity() {
             0 -> HomeFragment()
             1 -> EncoderFragment()
             2 -> ConverterFragment()
+            3 -> PimpFragment()
             else -> SettingsFragment()
         }
         fm.beginTransaction().replace(R.id.fragment_container, frag, tag).commit()

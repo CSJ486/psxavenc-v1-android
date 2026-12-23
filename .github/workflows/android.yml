@@ -41,8 +41,8 @@ jobs:
 
       - name: Check shell script syntax and pinned psxavenc-adp manifest
         run: |
-          chmod +x scripts/*.sh tools/*.sh tests/ps1-emulator/*.sh
-          bash -n scripts/*.sh tools/*.sh tests/ps1-emulator/*.sh
+          chmod +x scripts/*.sh tools/*.sh tests/ps1-emulator/*.sh tests/pimp/*.sh
+          bash -n scripts/*.sh tools/*.sh tests/ps1-emulator/*.sh tests/pimp/*.sh
           ./scripts/fetch_psxavenc.sh --verify
 
       - name: Cache FFmpeg ${{ env.FFMPEG_VERSION }} source tarball
@@ -581,6 +581,31 @@ jobs:
         with:
           name: psxavenc-ps1-emulator-results
           path: dist-artifacts/psxavenc-ps1-emulator-results.zip
+          if-no-files-found: ignore
+
+  pimp-disc-builder-test:
+    name: PiMP Movie Disc Builder Test (USA/Europe/Japan)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate PiMP disc authoring script (synthetic homebrew assets only)
+        run: |
+          set -euo pipefail
+          chmod +x tests/pimp/pimp-disc-test.sh
+          bash -n tests/pimp/pimp-disc-test.sh
+          ./tests/pimp/pimp-disc-test.sh --region all
+          ls -lh tests/pimp/results/
+          cat tests/pimp/results/disc_manifest.txt
+
+      - name: Upload PiMP disc validation manifest
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pimp-disc-test-manifest
+          path: tests/pimp/results/disc_manifest.txt
           if-no-files-found: ignore
 
   apk-build:

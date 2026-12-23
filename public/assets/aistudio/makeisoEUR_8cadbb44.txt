@@ -1,0 +1,7 @@
+copy /b pal.exe psx.exe
+buildcd -imovie.img movieeur.cti
+stripiso 2352 movie.img temp.bin
+copy /b infoeur.dat+temp.bin movie.bin
+del movie.img
+del temp.bin
+

@@ -360,6 +360,9 @@ static bool open_mux_output(conv_mux_t *m, int out_fd, const psxavenc_convert_op
 		m->v_ctx->framerate = (AVRational){ fps_n, fps_d };
 		m->v_ctx->pix_fmt = (strcmp(opts->video_codec, "mjpeg") == 0) ? AV_PIX_FMT_YUVJ420P :
 		                    (strcmp(opts->video_codec, "png") == 0) ? AV_PIX_FMT_RGB24 : AV_PIX_FMT_YUV420P;
+		int dst_full_range = (m->v_ctx->pix_fmt == AV_PIX_FMT_YUVJ420P || m->v_ctx->pix_fmt == AV_PIX_FMT_RGB24) ? 1 : 0;
+		m->v_ctx->colorspace = AVCOL_SPC_SMPTE170M;
+		m->v_ctx->color_range = dst_full_range ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG;
 		m->v_ctx->gop_size = 12;
 		if (opts->video_bitrate_kbps > 0) {
 			m->v_ctx->bit_rate = (int64_t)opts->video_bitrate_kbps * 1000;
@@ -391,9 +394,22 @@ static bool open_mux_output(conv_mux_t *m, int out_fd, const psxavenc_convert_op
 			psxavenc_error_set(err, PSXAVENC_OUT_OF_MEMORY, "conv_video", -1, -1, ENOMEM, 0, "OOM allocating video frame");
 			return false;
 		}
+		/* PSX MDEC decodes full-range BT.601 YCbCr [0..255], matching decoding.c. */
+		sws_setColorspaceDetails(
+			m->sws,
+			sws_getCoefficients(SWS_CS_ITU601),
+			1,
+			sws_getCoefficients(SWS_CS_ITU601),
+			dst_full_range,
+			0,
+			1 << 16,
+			1 << 16
+		);
 		m->v_frame->format = m->v_ctx->pix_fmt;
 		m->v_frame->width = m->dst_w;
 		m->v_frame->height = m->dst_h;
+		m->v_frame->colorspace = m->v_ctx->colorspace;
+		m->v_frame->color_range = m->v_ctx->color_range;
 		if (av_frame_get_buffer(m->v_frame, 32) < 0) {
 			psxavenc_error_set(err, PSXAVENC_OUT_OF_MEMORY, "conv_video", -1, -1, ENOMEM, 0, "OOM allocating video buffer");
 			return false;

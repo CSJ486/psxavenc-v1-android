@@ -97,6 +97,20 @@ Single ABI build or clean rebuild:
 ```
 This script installs/verifies emulator dependencies and MIT-licensed OpenBIOS (plus PCSX-Redux CLI on hosts with `glibc >= 2.38`), encodes PSX test assets (`TESTSBS.BS`, `TESTV.STR`, `TESTCD.STR`, `TESTXA.XA`, `TESTSPU.SPU`, `TESTVAG.VAG`, `TESTADP.ADP`) with `psxavenc_host_cli` (ASan+UBSan+LSan), cross-compiles the bare-metal MIPS R3000A test player (`PLAYER.EXE`), authors an IEC-60908 Mode 2 CUE/BIN disc (`test-disc.cue`), boots it headlessly in Mednafen `1.29.0` + MIT OpenBIOS, and validates all 9 GPU HUD telemetry blocks, changing MDEC video frames, and `440 Hz` SPU/XA/STRCD audio output via FFT.
 
+### 5. PiMP – PlayStation intelligent Movie Player Disc Builder
+The **PiMP** tab (Material 3 Jetpack Compose) implements a clean-room Android disc-authoring workflow modeled on the **PiMP v0.1.9B** reference layout (`movieusa.cti`, `movieeur.cti`, `moviejap.cti`, `names.txt`, `system.cnf`, `movie.cue`):
+
+- **STR Movie Management (`0.str`–`9.str`):** Single/multiple SAF import, sector/format probing (`STRCD` 2352 B vs `STRV` 2048 B vs 0 B placeholder), resolution/BS/XA-audio detection, replace/clear slots without silent renaming.
+- **`names.txt` Binary Editor:** Exact 2,048-byte parser/validator/serializer preserving CRLF line endings, 15 editable ASCII chars per slot, reserved byte `0x00` before `]` (and detecting the reference `0x20` quirk on slot 9), instructions, and space padding.
+- **PlayStation Region Presets:** USA (`NTSC-U`, `ntsc.exe`, `movieusa.cti`, `infousa.dat`), Europe (`PAL`, `pal.exe`, `movieeur.cti`, `infoeur.dat`), Japan (`NTSC-J`, `ntsc.exe`, `moviejap.cti`, `infojap.dat`) with video-system timing separated from console region checks.
+  - Note: both `ntsc.exe` and `pal.exe` in the supplied reference files are 163,840 B PS-X EXEs whose header region string reads `"Sony Computer Entertainment Inc. for Europe area"`.
+- **Legal & Non-Redistribution Policy:** Proprietary Sony Psy-Q executables (`ntsc.exe`, `pal.exe`), regional license sectors (`infousa.dat`, `infoeur.dat`, `infojap.dat`), `buildcd.exe`, and `stripiso.exe` are **never bundled** in this repository, APK, or public CI artifacts. Users may optionally import a legally licensed or open-source homebrew `PS-X EXE` (MZ/PE Windows executables are rejected) and opaque 37,632-byte `info*.dat` via SAF. No fake `PSX.EXE` or forged Sony license data is generated.
+- **Disc Image Authoring:** Pure Kotlin replacement for `buildcd.exe` + `stripiso.exe` outputting `PiMP_Movie_Disc/` with raw `MODE2/2352` `movie.bin` + `movie.cue` (IEC-60908 EDC CRC-32 + ECMA-130 RS-PC P/Q ECC) and SHA-256 `disc_manifest.txt`, plus optional plain 2048-byte ISO 9660 (`movie.iso`, rejecting raw `STRCD` instead of silently renaming `.bin` to `.iso`). Every generated image is reopened and validated before reporting success.
+- **Host CI Smoke Test:**
+  ```bash
+  ./tests/pimp/pimp-disc-test.sh --region all
+  ```
+
 ## Honest Build & Verification Status
 
 | Component | Status | Notes |

@@ -41,7 +41,18 @@ Application License: Not yet specified (see LICENSE-APPLICATION.txt).
    - Robolectric (org.robolectric:robolectric) — MIT License (unit test only)
    - AndroidX Test & Espresso (androidx.test.*) — Apache License 2.0 (test only)
 
-5. Trademarks
+5. PiMP Reference Workflow Attributions (NOT Bundled as Binaries)
+   - PiMP v0.1.9B (PlayStation intelligent Movie Player) by Ceddy — referenced
+     for directory/CTI layout, names.txt 2,048-byte format, and system.cnf.
+   - BuildCD v2.43 by S.N.Systems Ltd. — legacy DOS disc-mastering tool replaced
+     by this app's clean-room Kotlin Mode 2/2352 disc author.
+   - Revenge Of StripISO v1.0 (Nov 2002) by Murphy McCauley — legacy Win32 tool
+     referenced for raw 2,352-byte sector layout.
+   - Non-Redistribution: Proprietary Sony Psy-Q executables (ntsc.exe/pal.exe),
+     regional license sectors (infousa.dat, infoeur.dat, infojap.dat),
+     buildcd.exe, and stripiso.exe are NOT bundled in this app or CI artifacts.
+
+6. Trademarks
    "PlayStation" and "PS1" are registered trademarks or trademarks of Sony
    Interactive Entertainment Inc. This application is an independent,
    unofficial utility and is not affiliated with, endorsed by, or sponsored by

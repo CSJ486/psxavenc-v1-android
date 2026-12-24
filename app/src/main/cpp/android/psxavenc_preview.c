@@ -1,0 +1,1206 @@
+#include "psxavenc_preview_internal.h"
+#include "args.h"
+#include "libpsxav.h"
+
+#include <errno.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+static const uint8_t PV_CD_SYNC[12] = {
+	0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00
+};
+
+static uint16_t pv_le16(const uint8_t *p) { return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8)); }
+static uint32_t pv_le32(const uint8_t *p) {
+	return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+static uint16_t pv_be16(const uint8_t *p) { return (uint16_t)(((uint16_t)p[0] << 8) | (uint16_t)p[1]); }
+static uint32_t pv_be32(const uint8_t *p) {
+	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+}
+
+double pv_monotonic_sec(void) {
+	struct timespec ts;
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) {
+		return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+	}
+	return (double)time(NULL);
+}
+
+static int64_t read_rss_bytes(void) {
+	FILE *f = fopen("/proc/self/statm", "r");
+	if (!f) return 0;
+	long size_pages = 0, rss_pages = 0;
+	int ok = fscanf(f, "%ld %ld", &size_pages, &rss_pages);
+	fclose(f);
+	if (ok == 2 && rss_pages > 0) {
+		long ps = sysconf(_SC_PAGESIZE);
+		return (int64_t)rss_pages * (ps > 0 ? (int64_t)ps : 4096);
+	}
+	return 0;
+}
+
+void pv_json_escape(const char *src, char *dst, size_t dst_size) {
+	if (!dst || dst_size == 0) return;
+	size_t o = 0;
+	for (size_t i = 0; src && src[i] && o + 2 < dst_size; i++) {
+		char c = src[i];
+		if (c == '"' || c == '\\') {
+			dst[o++] = '\\'; dst[o++] = c;
+		} else if (c == '\n' || c == '\r' || c == '\t') {
+			dst[o++] = ' ';
+		} else {
+			dst[o++] = c;
+		}
+	}
+	dst[o] = '\0';
+}
+
+bool pv_ensure_vframe_buf(pv_vframe_t *vf, int w, int h) {
+	if (!vf || w <= 0 || h <= 0) return false;
+	if (vf->width == w && vf->height == h && vf->y && vf->u && vf->v) return true;
+	free(vf->y); free(vf->u); free(vf->v);
+	vf->y = vf->u = vf->v = NULL;
+	size_t y_sz = (size_t)w * (size_t)h;
+	size_t c_sz = (size_t)(w / 2) * (size_t)(h / 2);
+	vf->y = malloc(y_sz);
+	vf->u = malloc(c_sz);
+	vf->v = malloc(c_sz);
+	if (!vf->y || !vf->u || !vf->v) {
+		free(vf->y); free(vf->u); free(vf->v);
+		vf->y = vf->u = vf->v = NULL;
+		vf->width = vf->height = 0;
+		return false;
+	}
+	vf->y_stride = w;
+	vf->u_stride = w / 2;
+	vf->v_stride = w / 2;
+	vf->width = w;
+	vf->height = h;
+	return true;
+}
+
+void pv_clear_queues_locked(psx_preview_t *p) {
+	for (int i = 0; i < PV_VPKT_CAP; i++) {
+		if (p->vpkts[i].ff_pkt) av_packet_free(&p->vpkts[i].ff_pkt);
+		p->vpkts[i].len = 0;
+		p->vpkts[i].is_ffmpeg = false;
+	}
+	p->vpkt_head = p->vpkt_tail = p->vpkt_count = 0;
+	p->vframe_head = p->vframe_tail = p->vframe_count = 0;
+	p->pcm_head = p->pcm_tail = p->pcm_count = 0;
+	pthread_cond_broadcast(&p->cv_vpkt_not_full);
+	pthread_cond_broadcast(&p->cv_vframe_not_full);
+	pthread_cond_broadcast(&p->cv_pcm_not_full);
+}
+
+int pv_pcm_push_locked(psx_preview_t *p, const uint8_t *data, size_t len) {
+	size_t off = 0;
+	while (off < len && !p->stop_req && !p->cancel_req && !p->seek_req) {
+		while (p->pcm_count >= PV_PCM_RING_BYTES && !p->stop_req && !p->cancel_req && !p->seek_req) {
+			pthread_cond_wait(&p->cv_pcm_not_full, &p->mu);
+		}
+		if (p->stop_req || p->cancel_req || p->seek_req) break;
+		size_t space = PV_PCM_RING_BYTES - p->pcm_count;
+		size_t chunk = len - off;
+		if (chunk > space) chunk = space;
+		size_t first = PV_PCM_RING_BYTES - p->pcm_tail;
+		if (first > chunk) first = chunk;
+		memcpy(p->pcm_ring + p->pcm_tail, data + off, first);
+		if (chunk > first) {
+			memcpy(p->pcm_ring, data + off + first, chunk - first);
+		}
+		p->pcm_tail = (p->pcm_tail + chunk) % PV_PCM_RING_BYTES;
+		p->pcm_count += chunk;
+		off += chunk;
+		pthread_cond_signal(&p->cv_pcm_not_empty);
+	}
+	return (int)off;
+}
+
+int pv_vpkt_push_locked(psx_preview_t *p, const uint8_t *data, size_t len, int64_t pts_ms, int w, int h, AVPacket *ff_pkt) {
+	while (p->vpkt_count >= PV_VPKT_CAP && !p->stop_req && !p->cancel_req && !p->seek_req) {
+		pthread_cond_wait(&p->cv_vpkt_not_full, &p->mu);
+	}
+	if (p->stop_req || p->cancel_req || p->seek_req) {
+		if (ff_pkt) av_packet_free(&ff_pkt);
+		return -1;
+	}
+	pv_vpkt_t *slot = &p->vpkts[p->vpkt_tail];
+	if (slot->ff_pkt) av_packet_free(&slot->ff_pkt);
+	if (ff_pkt) {
+		slot->is_ffmpeg = true;
+		slot->ff_pkt = ff_pkt;
+		slot->len = 0;
+	} else {
+		slot->is_ffmpeg = false;
+		if (len > slot->cap) {
+			uint8_t *nb = realloc(slot->data, len);
+			if (!nb) return -1;
+			slot->data = nb;
+			slot->cap = len;
+		}
+		if (len > 0 && data) memcpy(slot->data, data, len);
+		slot->len = len;
+	}
+	slot->pts_ms = pts_ms;
+	slot->width = w;
+	slot->height = h;
+	p->vpkt_tail = (p->vpkt_tail + 1) % PV_VPKT_CAP;
+	p->vpkt_count++;
+	pthread_cond_signal(&p->cv_vpkt_not_empty);
+	return 0;
+}
+
+static int64_t get_playback_clock_ms_locked(psx_preview_t *p) {
+	if (p->state == PV_STATE_PAUSED || p->state == PV_STATE_STOPPED || p->state == PV_STATE_OPENED) {
+		return p->current_pos_ms;
+	}
+	if (p->has_audio && p->sample_rate > 0 && p->audio_frames_played > 0) {
+		return (p->audio_frames_played * 1000) / p->sample_rate;
+	}
+	double elapsed = pv_monotonic_sec() - p->clock_base_sec;
+	if (elapsed < 0.0) elapsed = 0.0;
+	return p->clock_base_ms + (int64_t)(elapsed * 1000.0);
+}
+
+static void psx_demux_loop(psx_preview_t *p) {
+	if (p->use_ffmpeg_demux) {
+		pv_ff_demux_loop(p);
+		return;
+	}
+
+	int fmt = p->psx_format;
+	lseek(p->fd, (off_t)p->data_offset, SEEK_SET);
+	int64_t byte_pos = p->data_offset;
+	(void)byte_pos;
+	int64_t v_frame_idx = 0;
+
+	psxdec_xa_state_t xa_st;
+	psxdec_adpcm_state_t spu_st[2];
+	memset(&xa_st, 0, sizeof(xa_st));
+	memset(spu_st, 0, sizeof(spu_st));
+
+	uint8_t *bs_acc = NULL;
+	size_t bs_cap = 0;
+	int cur_ccnt = 0, cur_got = 0, cur_w = p->width, cur_h = p->height;
+	uint32_t cur_used = 0;
+	int16_t pcm_tmp[4032 * 2];
+	uint8_t sec[2352];
+	uint8_t *dyn_buf = NULL;
+	size_t dyn_sz = 0;
+
+	if (fmt == FORMAT_SBS) {
+		dyn_sz = (size_t)(p->sbs_align > 0 ? p->sbs_align : 65536);
+		dyn_buf = malloc(dyn_sz);
+	} else if (fmt == FORMAT_ADP) {
+		dyn_sz = (size_t)(p->adp_block_size > 0 ? p->adp_block_size : 2324);
+		dyn_buf = malloc(dyn_sz);
+	} else if (fmt == FORMAT_SPUI || fmt == FORMAT_VAGI) {
+		dyn_sz = (size_t)(p->interleave > 0 ? p->interleave : 2048) * (size_t)(p->channels > 0 ? p->channels : 2);
+		dyn_buf = malloc(dyn_sz);
+	}
+
+	while (true) {
+		pthread_mutex_lock(&p->mu);
+		if (p->stop_req || p->cancel_req) {
+			pthread_mutex_unlock(&p->mu);
+			break;
+		}
+		if (p->seek_req && p->is_seekable) {
+			int64_t t_ms = p->seek_target_ms;
+			p->seek_req = false;
+			pv_clear_queues_locked(p);
+			p->demux_eof = false;
+			p->video_dec_eof = false;
+			p->clock_base_ms = t_ms;
+			p->clock_base_sec = pv_monotonic_sec();
+			p->current_pos_ms = t_ms;
+			p->audio_frames_played = (p->sample_rate > 0) ? (t_ms * p->sample_rate) / 1000 : 0;
+			int64_t payload_sz = p->file_size - p->data_offset;
+			int64_t new_off = p->data_offset;
+			if (p->duration_ms > 0 && payload_sz > 0) {
+				int64_t rel = (int64_t)((double)payload_sz * ((double)t_ms / (double)p->duration_ms));
+				int64_t unit = (fmt == FORMAT_STR || fmt == FORMAT_XA) ? 2336 :
+				               (fmt == FORMAT_STRCD || fmt == FORMAT_XACD) ? 2352 :
+				               (fmt == FORMAT_STRV) ? 2048 :
+				               (fmt == FORMAT_SPU || fmt == FORMAT_VAG) ? 16 :
+				               (fmt == FORMAT_ADP && p->adp_block_size > 0) ? (int64_t)p->adp_block_size :
+				               (fmt == FORMAT_SPUI || fmt == FORMAT_VAGI) ? (int64_t)dyn_sz :
+				               (fmt == FORMAT_SBS && p->sbs_align > 0) ? p->sbs_align : 1;
+				if (unit > 1) rel = (rel / unit) * unit;
+				new_off = p->data_offset + rel;
+				if (new_off >= p->file_size) new_off = p->data_offset;
+			}
+			v_frame_idx = (p->fps_num > 0 && p->fps_den > 0)
+				? (t_ms * p->fps_num) / (1000L * p->fps_den) : 0;
+			byte_pos = new_off;
+			memset(&xa_st, 0, sizeof(xa_st));
+			memset(spu_st, 0, sizeof(spu_st));
+			cur_ccnt = 0; cur_got = 0;
+			pthread_mutex_unlock(&p->mu);
+			lseek(p->fd, (off_t)new_off, SEEK_SET);
+			continue;
+		}
+		if (p->state == PV_STATE_PAUSED) {
+			pthread_cond_wait(&p->cv_state, &p->mu);
+			pthread_mutex_unlock(&p->mu);
+			continue;
+		}
+		pthread_mutex_unlock(&p->mu);
+
+		if (fmt == FORMAT_ADP) {
+			if (!dyn_buf || dyn_sz <= 20) break;
+			ssize_t r = read(p->fd, dyn_buf, dyn_sz);
+			if (r < (ssize_t)dyn_sz) break;
+			int nf = psxdec_xa_decode_payload(&xa_st, dyn_buf + 20, dyn_sz - 20,
+			                                  p->channels == 2, p->bits_per_sample == 8 ? 8 : 4, pcm_tmp, 4032);
+			if (nf > 0) {
+				pthread_mutex_lock(&p->mu);
+				pv_pcm_push_locked(p, (const uint8_t *)pcm_tmp, (size_t)nf * (size_t)p->channels * sizeof(int16_t));
+				pthread_mutex_unlock(&p->mu);
+			}
+			byte_pos += r;
+		} else if (fmt == FORMAT_SPU || fmt == FORMAT_VAG) {
+			uint8_t blk[16];
+			ssize_t r = read(p->fd, blk, 16);
+			if (r < 16) break;
+			uint8_t fl = 0;
+			psxdec_spu_decode_block(&spu_st[0], blk, pcm_tmp, &fl);
+			pthread_mutex_lock(&p->mu);
+			pv_pcm_push_locked(p, (const uint8_t *)pcm_tmp, 28 * sizeof(int16_t));
+			pthread_mutex_unlock(&p->mu);
+			byte_pos += 16;
+			if (fl == PSX_AUDIO_SPU_LOOP_TRAP) break;
+		} else if (fmt == FORMAT_SPUI || fmt == FORMAT_VAGI) {
+			if (!dyn_buf || dyn_sz == 0) break;
+			ssize_t r = read(p->fd, dyn_buf, dyn_sz);
+			if (r < (ssize_t)dyn_sz) break;
+			int ilv = p->interleave > 0 ? p->interleave : 2048;
+			int ch = p->channels > 0 ? p->channels : 2;
+			int bpc = ilv / 16;
+			size_t out_frames = (size_t)bpc * 28;
+			int16_t *ibuf = malloc(out_frames * (size_t)ch * sizeof(int16_t));
+			if (!ibuf) break;
+			bool end_trap = false;
+			for (int b = 0; b < bpc; b++) {
+				for (int c = 0; c < ch && c < 2; c++) {
+					int16_t t28[28];
+					uint8_t fl = 0;
+					psxdec_spu_decode_block(&spu_st[c], dyn_buf + c * ilv + b * 16, t28, &fl);
+					for (int s = 0; s < 28; s++) ibuf[(b * 28 + s) * ch + c] = t28[s];
+					if (fl == PSX_AUDIO_SPU_LOOP_TRAP) end_trap = true;
+				}
+			}
+			pthread_mutex_lock(&p->mu);
+			pv_pcm_push_locked(p, (const uint8_t *)ibuf, out_frames * (size_t)ch * sizeof(int16_t));
+			pthread_mutex_unlock(&p->mu);
+			free(ibuf);
+			byte_pos += r;
+			if (end_trap) break;
+		} else if (fmt == FORMAT_SBS) {
+			if (!dyn_buf || dyn_sz < 16) break;
+			ssize_t r = read(p->fd, dyn_buf, dyn_sz);
+			if (r < (ssize_t)dyn_sz) break;
+			int64_t pts = (p->fps_num > 0) ? (v_frame_idx * 1000L * p->fps_den) / p->fps_num : (v_frame_idx * 66);
+			v_frame_idx++;
+			pthread_mutex_lock(&p->mu);
+			pv_vpkt_push_locked(p, dyn_buf, dyn_sz, pts, p->width, p->height, NULL);
+			pthread_mutex_unlock(&p->mu);
+			byte_pos += r;
+		} else {
+			/* STR / STRCD / STRV / XA / XACD */
+			int ssz = (fmt == FORMAT_STRV) ? 2048 : ((fmt == FORMAT_STRCD || fmt == FORMAT_XACD) ? 2352 : 2336);
+			bool has_sync = (ssz == 2352);
+			int soff = has_sync ? 24 : (ssz == 2336 ? 8 : 0);
+			ssize_t r = read(p->fd, sec, (size_t)ssz);
+			if (r < ssz) break;
+			byte_pos += r;
+
+			if (ssz >= 2336) {
+				const uint8_t *sub = has_sync ? (sec + 16) : sec;
+				if (sub[2] & PSX_CDROM_SECTOR_XA_SUBMODE_AUDIO) {
+					if (p->has_audio) {
+						bool stereo = (sub[3] & 1) != 0;
+						int bps = (sub[3] & 16) ? 8 : 4;
+						int ch = stereo ? 2 : 1;
+						const uint8_t *payload = has_sync ? (sec + 24) : (sec + 8);
+						int nf = psxdec_xa_decode_payload(&xa_st, payload, 2304, stereo, bps, pcm_tmp, 4032);
+						if (nf > 0) {
+							pthread_mutex_lock(&p->mu);
+							pv_pcm_push_locked(p, (const uint8_t *)pcm_tmp, (size_t)nf * (size_t)ch * sizeof(int16_t));
+							pthread_mutex_unlock(&p->mu);
+						}
+					}
+					continue;
+				}
+			}
+
+			if (p->has_video && !p->audio_only && (fmt == FORMAT_STR || fmt == FORMAT_STRCD || fmt == FORMAT_STRV)) {
+				const uint8_t *sh = sec + soff;
+				if (sh[0] == 0x60 && sh[1] == 0x01) {
+					uint16_t cidx = pv_le16(sh + 4);
+					uint16_t ccnt = pv_le16(sh + 6);
+					uint32_t bused = pv_le32(sh + 12);
+					int fw = (int)pv_le16(sh + 16);
+					int fh = (int)pv_le16(sh + 18);
+					if (ccnt == 0 || ccnt > 256) continue;
+					if (cidx == 0) {
+						size_t need = (size_t)ccnt * 2016;
+						if (need > bs_cap) {
+							uint8_t *nb = realloc(bs_acc, need);
+							if (!nb) break;
+							bs_acc = nb; bs_cap = need;
+						}
+						cur_ccnt = ccnt; cur_got = 0; cur_used = bused;
+						cur_w = fw > 0 ? fw : p->width;
+						cur_h = fh > 0 ? fh : p->height;
+					}
+					if (bs_acc && cidx < cur_ccnt) {
+						memcpy(bs_acc + (size_t)cidx * 2016, sh + 32, 2016);
+						cur_got++;
+						if (cur_got >= cur_ccnt) {
+							size_t len = (cur_used > 0 && cur_used <= (uint32_t)cur_ccnt * 2016)
+								? (size_t)cur_used : (size_t)cur_ccnt * 2016;
+							int64_t pts = (p->fps_num > 0) ? (v_frame_idx * 1000L * p->fps_den) / p->fps_num : (v_frame_idx * 66);
+							v_frame_idx++;
+							pthread_mutex_lock(&p->mu);
+							pv_vpkt_push_locked(p, bs_acc, len, pts, cur_w, cur_h, NULL);
+							pthread_mutex_unlock(&p->mu);
+							cur_ccnt = 0; cur_got = 0;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	free(bs_acc);
+	free(dyn_buf);
+	pthread_mutex_lock(&p->mu);
+	p->demux_eof = true;
+	pthread_cond_broadcast(&p->cv_vpkt_not_empty);
+	pthread_cond_broadcast(&p->cv_pcm_not_empty);
+	pthread_mutex_unlock(&p->mu);
+}
+
+static void *demux_thread_fn(void *arg) {
+	psx_demux_loop((psx_preview_t *)arg);
+	return NULL;
+}
+
+static void *vdec_thread_fn(void *arg) {
+	psx_preview_t *p = (psx_preview_t *)arg;
+	char err[128];
+	while (true) {
+		pthread_mutex_lock(&p->mu);
+		while (p->vpkt_count == 0 && !p->demux_eof && !p->stop_req && !p->cancel_req) {
+			pthread_cond_wait(&p->cv_vpkt_not_empty, &p->mu);
+		}
+		if (p->stop_req || p->cancel_req) {
+			pthread_mutex_unlock(&p->mu);
+			break;
+		}
+		if (p->vpkt_count == 0 && p->demux_eof) {
+			p->video_dec_eof = true;
+			pthread_cond_broadcast(&p->cv_vframe_not_empty);
+			pthread_mutex_unlock(&p->mu);
+			break;
+		}
+		pv_vpkt_t pkt = p->vpkts[p->vpkt_head];
+		p->vpkts[p->vpkt_head].ff_pkt = NULL;
+		p->vpkts[p->vpkt_head].len = 0;
+		p->vpkt_head = (p->vpkt_head + 1) % PV_VPKT_CAP;
+		p->vpkt_count--;
+
+		/* Copy raw bytes only if needed for non-FFmpeg path; keep slot data owned */
+		int64_t pts_ms = pkt.pts_ms;
+		int w = pkt.width, h = pkt.height;
+		bool is_ff = pkt.is_ffmpeg;
+		AVPacket *ff_pkt = pkt.ff_pkt;
+		uint8_t *raw_copy = NULL;
+		size_t raw_len = pkt.len;
+		if (!is_ff && raw_len > 0 && pkt.data) {
+			raw_copy = malloc(raw_len);
+			if (raw_copy) memcpy(raw_copy, pkt.data, raw_len);
+		}
+		int64_t clock_ms = get_playback_clock_ms_locked(p);
+		pthread_cond_signal(&p->cv_vpkt_not_full);
+		pthread_mutex_unlock(&p->mu);
+
+		/* Drop excessively late MDEC frames before spending CPU on IDCT */
+		if (!is_ff && p->has_audio && p->audio_frames_played > 0 && pts_ms + 160 < clock_ms) {
+			free(raw_copy);
+			pthread_mutex_lock(&p->mu);
+			p->frames_dropped++;
+			pthread_mutex_unlock(&p->mu);
+			continue;
+		}
+
+		pthread_mutex_lock(&p->mu);
+		while (p->vframe_count >= PV_VFRAME_CAP && !p->stop_req && !p->cancel_req && !p->seek_req) {
+			pthread_cond_wait(&p->cv_vframe_not_full, &p->mu);
+		}
+		if (p->stop_req || p->cancel_req || p->seek_req) {
+			pthread_mutex_unlock(&p->mu);
+			free(raw_copy);
+			if (ff_pkt) av_packet_free(&ff_pkt);
+			continue;
+		}
+		pv_vframe_t *dst = &p->vframes[p->vframe_tail];
+		pthread_mutex_unlock(&p->mu);
+
+		bool decoded = false;
+		if (is_ff && ff_pkt) {
+			decoded = pv_ff_decode_video_pkt(p, ff_pkt, dst);
+			av_packet_free(&ff_pkt);
+		} else if (raw_copy && w > 0 && h > 0 && pv_ensure_vframe_buf(dst, w, h)) {
+			int bv = 0;
+			decoded = psxdec_mdec_decode_bs_to_yuv420p(raw_copy, raw_len, w, h,
+			                                           dst->y, dst->y_stride,
+			                                           dst->u, dst->u_stride,
+			                                           dst->v, dst->v_stride,
+			                                           &bv, err, sizeof(err));
+			dst->pts_ms = pts_ms;
+			dst->full_range = true;
+		}
+		free(raw_copy);
+
+		pthread_mutex_lock(&p->mu);
+		if (decoded) {
+			p->vframe_tail = (p->vframe_tail + 1) % PV_VFRAME_CAP;
+			p->vframe_count++;
+			p->frames_decoded++;
+			pthread_cond_signal(&p->cv_vframe_not_empty);
+		} else {
+			p->decoder_errors++;
+		}
+		pthread_mutex_unlock(&p->mu);
+	}
+	return NULL;
+}
+
+static void *render_thread_fn(void *arg) {
+	psx_preview_t *p = (psx_preview_t *)arg;
+	while (true) {
+		pthread_mutex_lock(&p->mu);
+		if (p->window_dirty) {
+			ANativeWindow *w = p->pending_window;
+			p->pending_window = NULL;
+			p->window_dirty = false;
+			pthread_mutex_unlock(&p->mu);
+			psx_gl_set_window(p->gl, w);
+			if (w) ANativeWindow_release(w);
+			continue;
+		}
+		while (p->vframe_count == 0 && !p->video_dec_eof && !p->stop_req && !p->cancel_req && !p->window_dirty) {
+			if (p->state == PV_STATE_PAUSED) {
+				pthread_cond_wait(&p->cv_state, &p->mu);
+			} else {
+				pthread_cond_wait(&p->cv_vframe_not_empty, &p->mu);
+			}
+		}
+		if (p->stop_req || p->cancel_req) {
+			pthread_mutex_unlock(&p->mu);
+			break;
+		}
+		if (p->window_dirty) {
+			pthread_mutex_unlock(&p->mu);
+			continue;
+		}
+		if (p->vframe_count == 0 && p->video_dec_eof) {
+			if (p->pcm_count == 0) {
+				p->state = PV_STATE_COMPLETED;
+				pthread_cond_broadcast(&p->cv_state);
+			}
+			pthread_mutex_unlock(&p->mu);
+			break;
+		}
+		if (p->state == PV_STATE_PAUSED) {
+			pthread_cond_wait(&p->cv_state, &p->mu);
+			pthread_mutex_unlock(&p->mu);
+			continue;
+		}
+
+		pv_vframe_t *vf = &p->vframes[p->vframe_head];
+		int64_t clock_ms = get_playback_clock_ms_locked(p);
+		int64_t diff_ms = vf->pts_ms - clock_ms;
+
+		if (diff_ms < -120) {
+			p->vframe_head = (p->vframe_head + 1) % PV_VFRAME_CAP;
+			p->vframe_count--;
+			p->frames_dropped++;
+			pthread_cond_signal(&p->cv_vframe_not_full);
+			pthread_mutex_unlock(&p->mu);
+			continue;
+		}
+		if (diff_ms > 8) {
+			int64_t sleep_us = (diff_ms > 40 ? 40 : diff_ms) * 1000;
+			pthread_mutex_unlock(&p->mu);
+			usleep((useconds_t)sleep_us);
+			continue;
+		}
+
+		int scale = p->scale_mode;
+		bool audio_only = p->audio_only;
+		bool full_range = vf->full_range;
+		int w = vf->width, h = vf->height;
+		int64_t pts = vf->pts_ms;
+		pthread_mutex_unlock(&p->mu);
+
+		bool lost = false;
+		if (!audio_only && p->gl) {
+			psx_gl_render_yuv420p(p->gl, vf->y, vf->y_stride, vf->u, vf->u_stride, vf->v, vf->v_stride,
+			                      w, h, scale, full_range, &lost);
+		}
+
+		double now = pv_monotonic_sec();
+		pthread_mutex_lock(&p->mu);
+		p->vframe_head = (p->vframe_head + 1) % PV_VFRAME_CAP;
+		p->vframe_count--;
+		p->frames_rendered++;
+		p->fps_window_frames++;
+		if (now - p->fps_window_start_sec >= 0.5) {
+			p->measured_fps = (double)p->fps_window_frames / (now - p->fps_window_start_sec);
+			p->fps_window_start_sec = now;
+			p->fps_window_frames = 0;
+		}
+		if (!p->has_audio) p->current_pos_ms = pts;
+		if (lost) p->surface_lost = true;
+		pthread_cond_signal(&p->cv_vframe_not_full);
+		pthread_mutex_unlock(&p->mu);
+	}
+	return NULL;
+}
+
+static bool detect_and_populate_psx(psx_preview_t *p, const psx_preview_open_opts_t *opts) {
+	uint8_t buf[2352 * 4];
+	memset(buf, 0, sizeof(buf));
+	lseek(p->fd, 0, SEEK_SET);
+	ssize_t n = read(p->fd, buf, sizeof(buf));
+	lseek(p->fd, 0, SEEK_SET);
+	if (n < 16) return false;
+
+	int hint = opts ? opts->format_hint : -1;
+
+	/* ADP (AIFF-APCM) */
+	if ((hint < 0 || hint == FORMAT_ADP) && n >= 54 &&
+	    memcmp(buf, "FORM", 4) == 0 && memcmp(buf + 8, "AIFF", 4) == 0 &&
+	    memcmp(buf + 12, "COMM", 4) == 0 && memcmp(buf + 38, "APCM", 4) == 0) {
+		p->psx_format = FORMAT_ADP;
+		p->has_audio = true;
+		p->channels = (int)pv_be16(buf + 20);
+		p->bits_per_sample = (int)pv_be16(buf + 26);
+		p->sample_rate = (int)psxdec_decode_ieee_extended(buf + 28);
+		p->adp_block_size = pv_be32(buf + 50);
+		if (p->adp_block_size == 0 || p->adp_block_size > 8192) p->adp_block_size = 2324;
+		p->sector_size = (int)p->adp_block_size;
+		p->data_offset = 54;
+		uint32_t frames = pv_be32(buf + 22);
+		if (p->sample_rate > 0) p->duration_ms = ((int64_t)frames * 1000L) / p->sample_rate;
+		p->is_seekable = (p->duration_ms > 0);
+		snprintf(p->format_name, sizeof(p->format_name), "PSX ADP");
+		snprintf(p->audio_codec, sizeof(p->audio_codec), "APCM (%d-bit)", p->bits_per_sample);
+		return true;
+	}
+
+	/* VAGp / VAGi */
+	if ((hint < 0 || hint == FORMAT_VAG || hint == FORMAT_VAGI) && n >= 0x30 &&
+	    memcmp(buf, "VAG", 3) == 0 && (buf[3] == 'p' || buf[3] == 'i')) {
+		bool is_i = (buf[3] == 'i');
+		p->psx_format = is_i ? FORMAT_VAGI : FORMAT_VAG;
+		p->has_audio = true;
+		p->interleave = is_i ? (int)pv_le32(buf + 0x08) : 0;
+		uint32_t len_ch = pv_be32(buf + 0x0C);
+		p->sample_rate = (int)pv_be32(buf + 0x10);
+		p->channels = is_i ? (buf[0x1E] > 0 ? buf[0x1E] : 2) : 1;
+		p->bits_per_sample = 4;
+		p->sector_size = 16;
+		p->data_offset = is_i ? ((((int64_t)0x30 + 2047) & ~2047) < p->file_size ? ((0x30 + 2047) & ~2047) : 0x30) : 0x30;
+		if (p->sample_rate > 0 && len_ch > 0) {
+			p->duration_ms = (((int64_t)(len_ch / 16) * 28L) * 1000L) / p->sample_rate;
+		}
+		p->is_seekable = (p->duration_ms > 0);
+		snprintf(p->format_name, sizeof(p->format_name), is_i ? "PSX VAGI" : "PSX VAG");
+		snprintf(p->audio_codec, sizeof(p->audio_codec), "SPU-ADPCM");
+		return true;
+	}
+
+	/* Raw CD Mode 2 (2352 bytes/sector): STRCD / XACD */
+	if (n >= 2352 && memcmp(buf, PV_CD_SYNC, 12) == 0 && (p->file_size % 2352) == 0) {
+		bool hv = false, ha = false;
+		for (int i = 0; i < 4 && (i * 2352 + 64) <= n; i++) {
+			const uint8_t *sec = buf + i * 2352;
+			const uint8_t *sub = sec + 16;
+			if (sub[2] & PSX_CDROM_SECTOR_XA_SUBMODE_AUDIO) {
+				ha = true;
+				p->channels = (sub[3] & 1) ? 2 : 1;
+				p->sample_rate = (sub[3] & 4) ? 18900 : 37800;
+				p->bits_per_sample = (sub[3] & 16) ? 8 : 4;
+			} else if (sec[24] == 0x60 && sec[25] == 0x01) {
+				hv = true;
+				p->width = (int)pv_le16(sec + 24 + 16);
+				p->height = (int)pv_le16(sec + 24 + 18);
+				p->frame_count = (int)pv_le16(sec + 24 + 8);
+				p->bs_version = sec[24 + 20 + 6];
+			}
+		}
+		if (hv || ha) {
+			p->psx_format = hv ? FORMAT_STRCD : FORMAT_XACD;
+			p->has_video = hv;
+			p->has_audio = ha;
+			p->fps_num = hv ? 15 : 0;
+			p->fps_den = 1;
+			p->sector_size = 2352;
+			p->duration_ms = ((p->file_size / 2352) * 1000L) / 150L;
+			p->is_seekable = (p->duration_ms > 0);
+			snprintf(p->format_name, sizeof(p->format_name), hv ? "PSX STRCD" : "PSX XACD");
+			if (hv) snprintf(p->video_codec, sizeof(p->video_codec), "MDEC (BS v%d)", p->bs_version);
+			if (ha) snprintf(p->audio_codec, sizeof(p->audio_codec), "XA-ADPCM");
+			return true;
+		}
+	}
+
+	/* 2336-byte Mode 2 XA: STR / XA */
+	if (n >= 2336 && (p->file_size % 2336) == 0 && memcmp(buf, buf + 4, 4) == 0) {
+		bool hv = false, ha = false;
+		for (int i = 0; i < 4 && (i * 2336 + 64) <= n; i++) {
+			const uint8_t *sec = buf + i * 2336;
+			if (sec[2] & PSX_CDROM_SECTOR_XA_SUBMODE_AUDIO) {
+				ha = true;
+				p->channels = (sec[3] & 1) ? 2 : 1;
+				p->sample_rate = (sec[3] & 4) ? 18900 : 37800;
+				p->bits_per_sample = (sec[3] & 16) ? 8 : 4;
+			} else if (sec[8] == 0x60 && sec[9] == 0x01) {
+				hv = true;
+				p->width = (int)pv_le16(sec + 8 + 16);
+				p->height = (int)pv_le16(sec + 8 + 18);
+				p->frame_count = (int)pv_le16(sec + 8 + 8);
+				p->bs_version = sec[8 + 20 + 6];
+			}
+		}
+		if (hv || ha) {
+			p->psx_format = hv ? FORMAT_STR : FORMAT_XA;
+			p->has_video = hv;
+			p->has_audio = ha;
+			p->fps_num = hv ? 15 : 0;
+			p->fps_den = 1;
+			p->sector_size = 2336;
+			p->duration_ms = ((p->file_size / 2336) * 1000L) / 150L;
+			p->is_seekable = (p->duration_ms > 0);
+			snprintf(p->format_name, sizeof(p->format_name), hv ? "PSX STR" : "PSX XA");
+			if (hv) snprintf(p->video_codec, sizeof(p->video_codec), "MDEC (BS v%d)", p->bs_version);
+			if (ha) snprintf(p->audio_codec, sizeof(p->audio_codec), "XA-ADPCM");
+			return true;
+		}
+	}
+
+	/* 2048-byte STRV */
+	if ((hint < 0 || hint == FORMAT_STRV) && n >= 2048 && (p->file_size % 2048) == 0 &&
+	    buf[0] == 0x60 && buf[1] == 0x01) {
+		p->psx_format = FORMAT_STRV;
+		p->has_video = true;
+		p->width = (int)pv_le16(buf + 16);
+		p->height = (int)pv_le16(buf + 18);
+		p->frame_count = (int)pv_le16(buf + 8);
+		p->bs_version = buf[20 + 6];
+		p->fps_num = 15; p->fps_den = 1;
+		p->sector_size = 2048;
+		p->duration_ms = ((p->file_size / 2048) * 1000L) / 150L;
+		p->is_seekable = (p->duration_ms > 0);
+		snprintf(p->format_name, sizeof(p->format_name), "PSX STRV");
+		snprintf(p->video_codec, sizeof(p->video_codec), "MDEC (BS v%d)", p->bs_version);
+		return true;
+	}
+
+	/* SBS concatenated BS frames */
+	if ((hint < 0 || hint == FORMAT_SBS) && n >= 8 && buf[3] == 0x38 && (buf[6] == 0x02 || buf[6] == 0x03)) {
+		p->psx_format = FORMAT_SBS;
+		p->has_video = true;
+		p->bs_version = buf[6];
+		p->width = (opts && opts->manual_width >= 16) ? opts->manual_width : 320;
+		p->height = (opts && opts->manual_height >= 16) ? opts->manual_height : 240;
+		p->sbs_align = (opts && opts->manual_sbs_align >= 1024) ? opts->manual_sbs_align : 65536;
+		p->fps_num = 15; p->fps_den = 1;
+		p->is_seekable = (p->sbs_align > 0 && (p->file_size % p->sbs_align) == 0);
+		if (p->is_seekable) {
+			p->frame_count = (int)(p->file_size / p->sbs_align);
+			p->duration_ms = ((int64_t)p->frame_count * 1000L) / 15L;
+		}
+		snprintf(p->format_name, sizeof(p->format_name), "PSX SBS");
+		snprintf(p->video_codec, sizeof(p->video_codec), "MDEC (BS v%d)", p->bs_version);
+		return true;
+	}
+
+	/* Explicit headerless SPU / SPUI when hinted by caller */
+	if ((hint == FORMAT_SPU || hint == FORMAT_SPUI) && p->file_size > 0 && (p->file_size % 16) == 0) {
+		p->psx_format = hint;
+		p->has_audio = true;
+		p->sample_rate = (opts && opts->manual_sample_rate > 0) ? opts->manual_sample_rate : 44100;
+		p->channels = (hint == FORMAT_SPUI) ? ((opts && opts->manual_channels == 2) ? 2 : 1) : 1;
+		p->interleave = (hint == FORMAT_SPUI) ? ((opts && opts->manual_interleave >= 16) ? opts->manual_interleave : 2048) : 0;
+		p->bits_per_sample = 4;
+		p->sector_size = 16;
+		p->duration_ms = ((p->file_size / (16 * p->channels)) * 28L * 1000L) / p->sample_rate;
+		p->is_seekable = (p->duration_ms > 0);
+		snprintf(p->format_name, sizeof(p->format_name), hint == FORMAT_SPUI ? "PSX SPUI" : "PSX SPU");
+		snprintf(p->audio_codec, sizeof(p->audio_codec), "SPU-ADPCM");
+		return true;
+	}
+	return false;
+}
+
+/* ---------------- Public API ---------------- */
+
+psx_preview_t *psx_preview_create(void) {
+	psx_preview_t *p = calloc(1, sizeof(*p));
+	if (!p) return NULL;
+	pthread_mutex_init(&p->mu, NULL);
+	pthread_cond_init(&p->cv_vpkt_not_full, NULL);
+	pthread_cond_init(&p->cv_vpkt_not_empty, NULL);
+	pthread_cond_init(&p->cv_vframe_not_full, NULL);
+	pthread_cond_init(&p->cv_vframe_not_empty, NULL);
+	pthread_cond_init(&p->cv_pcm_not_full, NULL);
+	pthread_cond_init(&p->cv_pcm_not_empty, NULL);
+	pthread_cond_init(&p->cv_state, NULL);
+	p->fd = -1;
+	p->psx_format = -1;
+	p->ff_v_idx = -1;
+	p->ff_a_idx = -1;
+	p->loop_point_ms = -1;
+	p->volume = 1.0f;
+	p->pcm_ring = calloc(1, PV_PCM_RING_BYTES);
+	p->gl = psx_gl_create();
+	if (!p->pcm_ring || !p->gl) {
+		psx_preview_destroy(p);
+		return NULL;
+	}
+	return p;
+}
+
+static void stop_threads_unlocked(psx_preview_t *p) {
+	pthread_mutex_lock(&p->mu);
+	if (!p->threads_running) {
+		pthread_mutex_unlock(&p->mu);
+		return;
+	}
+	p->stop_req = true;
+	pthread_cond_broadcast(&p->cv_vpkt_not_full);
+	pthread_cond_broadcast(&p->cv_vpkt_not_empty);
+	pthread_cond_broadcast(&p->cv_vframe_not_full);
+	pthread_cond_broadcast(&p->cv_vframe_not_empty);
+	pthread_cond_broadcast(&p->cv_pcm_not_full);
+	pthread_cond_broadcast(&p->cv_pcm_not_empty);
+	pthread_cond_broadcast(&p->cv_state);
+	pthread_t dt = p->demux_th, vt = p->vdec_th, rt = p->render_th;
+	bool hv = p->has_video;
+	p->threads_running = false;
+	pthread_mutex_unlock(&p->mu);
+
+	pthread_join(dt, NULL);
+	if (hv) {
+		pthread_join(vt, NULL);
+		pthread_join(rt, NULL);
+	}
+}
+
+static void close_media_unlocked(psx_preview_t *p) {
+	stop_threads_unlocked(p);
+	pv_ff_close(p);
+	pthread_mutex_lock(&p->mu);
+	pv_clear_queues_locked(p);
+	if (p->fd >= 0) {
+		close(p->fd);
+		p->fd = -1;
+	}
+	p->has_video = p->has_audio = false;
+	p->use_ffmpeg_demux = false;
+	p->psx_format = -1;
+	p->file_size = 0;
+	p->duration_ms = 0;
+	p->width = p->height = 0;
+	p->sample_rate = p->channels = p->bits_per_sample = 0;
+	p->current_pos_ms = 0;
+	p->audio_frames_played = 0;
+	p->demux_eof = p->video_dec_eof = false;
+	p->stop_req = p->cancel_req = false;
+	p->state = PV_STATE_IDLE;
+	pthread_mutex_unlock(&p->mu);
+}
+
+void psx_preview_destroy(psx_preview_t *p) {
+	if (!p) return;
+	close_media_unlocked(p);
+	for (int i = 0; i < PV_VPKT_CAP; i++) {
+		free(p->vpkts[i].data);
+		if (p->vpkts[i].ff_pkt) av_packet_free(&p->vpkts[i].ff_pkt);
+	}
+	for (int i = 0; i < PV_VFRAME_CAP; i++) {
+		free(p->vframes[i].y);
+		free(p->vframes[i].u);
+		free(p->vframes[i].v);
+	}
+	free(p->pcm_ring);
+	if (p->pending_window) {
+		ANativeWindow_release(p->pending_window);
+		p->pending_window = NULL;
+	}
+	if (p->gl) psx_gl_destroy(p->gl);
+	pthread_cond_destroy(&p->cv_vpkt_not_full);
+	pthread_cond_destroy(&p->cv_vpkt_not_empty);
+	pthread_cond_destroy(&p->cv_vframe_not_full);
+	pthread_cond_destroy(&p->cv_vframe_not_empty);
+	pthread_cond_destroy(&p->cv_pcm_not_full);
+	pthread_cond_destroy(&p->cv_pcm_not_empty);
+	pthread_cond_destroy(&p->cv_state);
+	pthread_mutex_destroy(&p->mu);
+	free(p);
+}
+
+bool psx_preview_open_fd(psx_preview_t *p, int fd, const char *name_hint, const psx_preview_open_opts_t *opts) {
+	if (!p || fd < 0) return false;
+	double t0 = pv_monotonic_sec();
+	close_media_unlocked(p);
+
+	int dup_fd = dup(fd);
+	if (dup_fd < 0) {
+		snprintf(p->error_msg, sizeof(p->error_msg), "dup() failed: %s", strerror(errno));
+		p->state = PV_STATE_ERROR;
+		return false;
+	}
+	struct stat st;
+	if (fstat(dup_fd, &st) != 0) {
+		close(dup_fd);
+		snprintf(p->error_msg, sizeof(p->error_msg), "fstat() failed: %s", strerror(errno));
+		p->state = PV_STATE_ERROR;
+		return false;
+	}
+
+	p->fd = dup_fd;
+	p->file_size = (int64_t)st.st_size;
+	p->error_msg[0] = '\0';
+	snprintf(p->file_name, sizeof(p->file_name), "%s", (name_hint && name_hint[0]) ? name_hint : "media");
+	p->video_codec[0] = '\0';
+	p->audio_codec[0] = '\0';
+	p->format_name[0] = '\0';
+
+	bool ok = detect_and_populate_psx(p, opts);
+	if (!ok) {
+		ok = pv_ff_open(p, dup_fd, name_hint);
+	}
+	if (!ok) {
+		if (!p->error_msg[0]) {
+			snprintf(p->error_msg, sizeof(p->error_msg), "Unsupported or invalid PSX media format");
+		}
+		close(p->fd);
+		p->fd = -1;
+		p->state = PV_STATE_ERROR;
+		return false;
+	}
+
+	p->frames_decoded = p->frames_rendered = p->frames_dropped = p->decoder_errors = 0;
+	p->fps_window_frames = 0;
+	p->measured_fps = 0.0;
+	p->surface_lost = false;
+	p->init_time_ms = (pv_monotonic_sec() - t0) * 1000.0;
+	p->state = PV_STATE_OPENED;
+	return true;
+}
+
+void psx_preview_set_window(psx_preview_t *p, ANativeWindow *window) {
+	if (!p) return;
+	if (window) ANativeWindow_acquire(window);
+	pthread_mutex_lock(&p->mu);
+	if (p->pending_window) {
+		ANativeWindow_release(p->pending_window);
+		p->pending_window = NULL;
+	}
+	if (!p->threads_running) {
+		p->window_dirty = false;
+		pthread_mutex_unlock(&p->mu);
+		psx_gl_set_window(p->gl, window);
+		if (window) ANativeWindow_release(window);
+		return;
+	}
+	p->pending_window = window;
+	p->window_dirty = true;
+	pthread_cond_broadcast(&p->cv_vframe_not_empty);
+	pthread_cond_broadcast(&p->cv_state);
+	pthread_mutex_unlock(&p->mu);
+}
+
+void psx_preview_set_options(psx_preview_t *p, int scale_mode, bool audio_only, bool perf_mode) {
+	if (!p) return;
+	pthread_mutex_lock(&p->mu);
+	p->scale_mode = scale_mode;
+	p->audio_only = audio_only;
+	p->perf_mode = perf_mode;
+	pthread_mutex_unlock(&p->mu);
+}
+
+void psx_preview_set_volume(psx_preview_t *p, float volume, bool muted) {
+	if (!p) return;
+	if (volume < 0.0f) volume = 0.0f;
+	if (volume > 1.0f) volume = 1.0f;
+	pthread_mutex_lock(&p->mu);
+	p->volume = volume;
+	p->muted = muted;
+	pthread_mutex_unlock(&p->mu);
+}
+
+int psx_preview_start(psx_preview_t *p) {
+	if (!p) return -1;
+	pthread_mutex_lock(&p->mu);
+	if (p->state == PV_STATE_IDLE || p->state == PV_STATE_ERROR) {
+		pthread_mutex_unlock(&p->mu);
+		return -1;
+	}
+	if (p->threads_running && p->state != PV_STATE_COMPLETED) {
+		p->state = PV_STATE_PLAYING;
+		p->clock_base_ms = p->current_pos_ms;
+		p->clock_base_sec = pv_monotonic_sec();
+		pthread_cond_broadcast(&p->cv_state);
+		pthread_mutex_unlock(&p->mu);
+		return 0;
+	}
+	bool need_join = p->threads_running;
+	pthread_mutex_unlock(&p->mu);
+	if (need_join) {
+		stop_threads_unlocked(p);
+	}
+	pthread_mutex_lock(&p->mu);
+	if (p->fd >= 0) {
+		lseek(p->fd, (off_t)p->data_offset, SEEK_SET);
+	}
+	pv_clear_queues_locked(p);
+	p->stop_req = p->cancel_req = p->demux_eof = p->video_dec_eof = p->seek_req = false;
+	p->state = PV_STATE_PLAYING;
+	p->clock_base_ms = 0;
+	p->current_pos_ms = 0;
+	p->audio_frames_played = 0;
+	p->clock_base_sec = pv_monotonic_sec();
+	p->fps_window_start_sec = p->clock_base_sec;
+	p->fps_window_frames = 0;
+	p->threads_running = true;
+
+	bool hv = p->has_video;
+	int rc = pthread_create(&p->demux_th, NULL, demux_thread_fn, p);
+	if (rc == 0 && hv) {
+		rc = pthread_create(&p->vdec_th, NULL, vdec_thread_fn, p);
+		if (rc == 0) {
+			rc = pthread_create(&p->render_th, NULL, render_thread_fn, p);
+		}
+	}
+	if (rc != 0) {
+		p->stop_req = true;
+		p->threads_running = false;
+		p->state = PV_STATE_ERROR;
+	}
+	pthread_mutex_unlock(&p->mu);
+	return rc == 0 ? 0 : -1;
+}
+
+int psx_preview_pause(psx_preview_t *p) {
+	if (!p) return -1;
+	pthread_mutex_lock(&p->mu);
+	if (p->state == PV_STATE_PLAYING) {
+		p->current_pos_ms = get_playback_clock_ms_locked(p);
+		p->state = PV_STATE_PAUSED;
+		pthread_cond_broadcast(&p->cv_state);
+	}
+	pthread_mutex_unlock(&p->mu);
+	return 0;
+}
+
+int psx_preview_resume(psx_preview_t *p) {
+	if (!p) return -1;
+	pthread_mutex_lock(&p->mu);
+	if (p->state == PV_STATE_PAUSED) {
+		p->clock_base_ms = p->current_pos_ms;
+		p->clock_base_sec = pv_monotonic_sec();
+		p->state = PV_STATE_PLAYING;
+		pthread_cond_broadcast(&p->cv_state);
+		pthread_cond_broadcast(&p->cv_vframe_not_empty);
+		pthread_cond_broadcast(&p->cv_pcm_not_empty);
+	}
+	pthread_mutex_unlock(&p->mu);
+	return 0;
+}
+
+int psx_preview_stop(psx_preview_t *p) {
+	if (!p) return -1;
+	stop_threads_unlocked(p);
+	pthread_mutex_lock(&p->mu);
+	pv_clear_queues_locked(p);
+	p->current_pos_ms = 0;
+	p->audio_frames_played = 0;
+	p->demux_eof = p->video_dec_eof = false;
+	p->stop_req = false;
+	if (p->fd >= 0) {
+		lseek(p->fd, (off_t)p->data_offset, SEEK_SET);
+		p->state = PV_STATE_STOPPED;
+	}
+	pthread_mutex_unlock(&p->mu);
+	return 0;
+}
+
+int psx_preview_seek(psx_preview_t *p, int64_t target_ms) {
+	if (!p) return -1;
+	pthread_mutex_lock(&p->mu);
+	if (!p->is_seekable || p->duration_ms <= 0) {
+		pthread_mutex_unlock(&p->mu);
+		return -1;
+	}
+	if (target_ms < 0) target_ms = 0;
+	if (target_ms > p->duration_ms) target_ms = p->duration_ms;
+	p->seek_target_ms = target_ms;
+	p->seek_req = true;
+	p->current_pos_ms = target_ms;
+	p->clock_base_ms = target_ms;
+	p->clock_base_sec = pv_monotonic_sec();
+	pthread_cond_broadcast(&p->cv_vpkt_not_full);
+	pthread_cond_broadcast(&p->cv_vframe_not_full);
+	pthread_cond_broadcast(&p->cv_pcm_not_full);
+	pthread_cond_broadcast(&p->cv_state);
+	pthread_mutex_unlock(&p->mu);
+	return 0;
+}
+
+void psx_preview_cancel(psx_preview_t *p) {
+	if (!p) return;
+	pthread_mutex_lock(&p->mu);
+	p->cancel_req = true;
+	p->stop_req = true;
+	pthread_cond_broadcast(&p->cv_vpkt_not_full);
+	pthread_cond_broadcast(&p->cv_vpkt_not_empty);
+	pthread_cond_broadcast(&p->cv_vframe_not_full);
+	pthread_cond_broadcast(&p->cv_vframe_not_empty);
+	pthread_cond_broadcast(&p->cv_pcm_not_full);
+	pthread_cond_broadcast(&p->cv_pcm_not_empty);
+	pthread_cond_broadcast(&p->cv_state);
+	pthread_mutex_unlock(&p->mu);
+}
+
+int64_t psx_preview_get_position_ms(psx_preview_t *p) {
+	if (!p) return 0;
+	pthread_mutex_lock(&p->mu);
+	int64_t pos = get_playback_clock_ms_locked(p);
+	pthread_mutex_unlock(&p->mu);
+	return pos;
+}
+
+int psx_preview_read_audio_pcm(psx_preview_t *p, uint8_t *out_buf, int max_bytes) {
+	if (!p || !out_buf || max_bytes <= 0) return -1;
+	pthread_mutex_lock(&p->mu);
+	if (p->stop_req || p->cancel_req || p->state == PV_STATE_STOPPED || p->state == PV_STATE_IDLE) {
+		pthread_mutex_unlock(&p->mu);
+		return -1;
+	}
+	if (p->state == PV_STATE_PAUSED) {
+		pthread_mutex_unlock(&p->mu);
+		return 0;
+	}
+	if (p->pcm_count == 0) {
+		if (p->demux_eof) {
+			if (!p->has_video || p->video_dec_eof) {
+				p->state = PV_STATE_COMPLETED;
+				pthread_cond_broadcast(&p->cv_state);
+			}
+			pthread_mutex_unlock(&p->mu);
+			return -1;
+		}
+		pthread_mutex_unlock(&p->mu);
+		return 0;
+	}
+
+	size_t take = (size_t)max_bytes;
+	if (take > p->pcm_count) take = p->pcm_count;
+	size_t frame_bytes = (size_t)(p->channels > 0 ? p->channels : 1) * sizeof(int16_t);
+	take = (take / frame_bytes) * frame_bytes;
+	if (take == 0) {
+		pthread_mutex_unlock(&p->mu);
+		return 0;
+	}
+
+	size_t first = PV_PCM_RING_BYTES - p->pcm_head;
+	if (first > take) first = take;
+	memcpy(out_buf, p->pcm_ring + p->pcm_head, first);
+	if (take > first) {
+		memcpy(out_buf + first, p->pcm_ring, take - first);
+	}
+	p->pcm_head = (p->pcm_head + take) % PV_PCM_RING_BYTES;
+	p->pcm_count -= take;
+	p->audio_frames_played += (int64_t)(take / frame_bytes);
+	p->current_pos_ms = (p->sample_rate > 0) ? (p->audio_frames_played * 1000) / p->sample_rate : p->current_pos_ms;
+
+	float vol = p->muted ? 0.0f : p->volume;
+	pthread_cond_signal(&p->cv_pcm_not_full);
+	pthread_mutex_unlock(&p->mu);
+
+	if (vol < 0.999f) {
+		int16_t *s = (int16_t *)out_buf;
+		size_t ns = take / sizeof(int16_t);
+		for (size_t i = 0; i < ns; i++) {
+			s[i] = (int16_t)((float)s[i] * vol);
+		}
+	}
+	return (int)take;
+}
+
+void psx_preview_get_info_json(psx_preview_t *p, char *out_buf, size_t out_size) {
+	if (!p || !out_buf || out_size == 0) return;
+	char esc_name[256], esc_fmt[64], esc_vc[64], esc_ac[64], esc_err[384];
+	pthread_mutex_lock(&p->mu);
+	pv_json_escape(p->file_name, esc_name, sizeof(esc_name));
+	pv_json_escape(p->format_name, esc_fmt, sizeof(esc_fmt));
+	pv_json_escape(p->video_codec, esc_vc, sizeof(esc_vc));
+	pv_json_escape(p->audio_codec, esc_ac, sizeof(esc_ac));
+	pv_json_escape(p->error_msg, esc_err, sizeof(esc_err));
+	snprintf(out_buf, out_size,
+	         "{\"ok\":%s,\"error\":\"%s\",\"fileName\":\"%s\",\"formatName\":\"%s\","
+	         "\"psxFormat\":%d,\"fileSize\":%lld,\"hasVideo\":%s,\"hasAudio\":%s,"
+	         "\"videoCodec\":\"%s\",\"audioCodec\":\"%s\",\"width\":%d,\"height\":%d,"
+	         "\"fpsNum\":%d,\"fpsDen\":%d,\"bsVersion\":%d,\"frameCount\":%d,"
+	         "\"sampleRate\":%d,\"channels\":%d,\"bitsPerSample\":%d,"
+	         "\"sectorSize\":%d,\"interleave\":%d,\"loopPointMs\":%d,"
+	         "\"durationMs\":%lld,\"isSeekable\":%s}",
+	         (p->state != PV_STATE_ERROR && p->state != PV_STATE_IDLE) ? "true" : "false",
+	         esc_err, esc_name, esc_fmt, p->psx_format, (long long)p->file_size,
+	         p->has_video ? "true" : "false", p->has_audio ? "true" : "false",
+	         esc_vc, esc_ac, p->width, p->height, p->fps_num, p->fps_den,
+	         p->bs_version, p->frame_count, p->sample_rate, p->channels,
+	         p->bits_per_sample, p->sector_size, p->interleave, p->loop_point_ms,
+	         (long long)p->duration_ms, p->is_seekable ? "true" : "false");
+	pthread_mutex_unlock(&p->mu);
+}
+
+void psx_preview_get_stats_json(psx_preview_t *p, char *out_buf, size_t out_size) {
+	if (!p || !out_buf || out_size == 0) return;
+	static const char *STATE_NAMES[] = {
+		"IDLE", "OPENED", "PLAYING", "PAUSED", "STOPPED", "COMPLETED", "ERROR"
+	};
+	pthread_mutex_lock(&p->mu);
+	int st_i = (int)p->state;
+	if (st_i < 0 || st_i > 6) st_i = 0;
+	int64_t pos = get_playback_clock_ms_locked(p);
+	int64_t rss = read_rss_bytes();
+	snprintf(out_buf, out_size,
+	         "{\"state\":\"%s\",\"positionMs\":%lld,\"durationMs\":%lld,"
+	         "\"measuredFps\":%.2f,\"framesDecoded\":%lld,\"framesRendered\":%lld,"
+	         "\"framesDropped\":%lld,\"decoderErrors\":%lld,"
+	         "\"videoPacketQueue\":%d,\"videoFrameQueue\":%d,"
+	         "\"audioBufferBytes\":%zu,\"audioBufferCap\":%d,"
+	         "\"initTimeMs\":%.2f,\"rssBytes\":%lld,\"surfaceLost\":%s}",
+	         STATE_NAMES[st_i], (long long)pos, (long long)p->duration_ms,
+	         p->measured_fps, (long long)p->frames_decoded, (long long)p->frames_rendered,
+	         (long long)p->frames_dropped, (long long)p->decoder_errors,
+	         p->vpkt_count, p->vframe_count,
+	         p->pcm_count, PV_PCM_RING_BYTES,
+	         p->init_time_ms, (long long)rss, p->surface_lost ? "true" : "false");
+	pthread_mutex_unlock(&p->mu);
+}

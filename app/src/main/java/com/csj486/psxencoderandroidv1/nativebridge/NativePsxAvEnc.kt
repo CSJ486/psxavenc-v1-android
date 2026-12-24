@@ -1,8 +1,10 @@
 package com.csj486.psxencoderandroidv1.nativebridge
 
+import android.view.Surface
 import com.csj486.psxencoderandroidv1.data.ConvertOptions
 import com.csj486.psxencoderandroidv1.data.EncodeOptions
 import org.json.JSONObject
+import java.nio.ByteBuffer
 
 object NativePsxAvEnc {
     val isLoaded: Boolean
@@ -70,6 +72,32 @@ object NativePsxAvEnc {
         fbW: Int, fbH: Int, fbSbsAlign: Int,
         callback: NativeProgressCallback?
     ): String
+
+    // Preview player opaque handle JNI bridge
+    @JvmStatic external fun nativeCreatePreview(): Long
+    @JvmStatic external fun nativeOpenPreview(
+        handle: Long, fd: Int, nameHint: String,
+        formatHint: Int, manualRate: Int, manualCh: Int,
+        manualIlv: Int, manualW: Int, manualH: Int, manualSbsAlign: Int
+    ): String
+    @JvmStatic external fun nativeGetPreviewInfo(handle: Long): String
+    @JvmStatic external fun nativeStartPreview(handle: Long): Int
+    @JvmStatic external fun nativePausePreview(handle: Long): Int
+    @JvmStatic external fun nativeResumePreview(handle: Long): Int
+    @JvmStatic external fun nativeStopPreview(handle: Long): Int
+    @JvmStatic external fun nativeSeekPreview(handle: Long, targetMs: Long): Int
+    @JvmStatic external fun nativeSetPreviewVolume(handle: Long, volume: Float, muted: Boolean)
+    @JvmStatic external fun nativeGetPreviewPosition(handle: Long): Long
+    @JvmStatic external fun nativeGetPreviewStatistics(handle: Long): String
+    @JvmStatic external fun nativeCancelPreview(handle: Long)
+    @JvmStatic external fun nativeReleasePreview(handle: Long)
+    @JvmStatic external fun nativeSetPreviewSurface(handle: Long, surface: Surface?)
+    @JvmStatic external fun nativeSetPreviewOptions(
+        handle: Long, scaleMode: Int, audioOnly: Boolean, perfMode: Boolean
+    )
+    @JvmStatic external fun nativeReadPreviewAudio(
+        handle: Long, directBuf: ByteBuffer, maxBytes: Int
+    ): Int
 
     fun safeGetBuildInfo(): NativeBuildInfo {
         if (!isLoaded) return NativeBuildInfo(loaded = false, loadError = loadError)
@@ -314,4 +342,81 @@ object NativePsxAvEnc {
             EncodeResult("ERROR", "jni", t.message ?: "JNI convert exception", 0, 0, 0, 0.0, 0.0)
         }
     }
+
+    fun safeCreatePreview(): Long {
+        if (!isLoaded) return 0L
+        return try { nativeCreatePreview() } catch (_: Throwable) { 0L }
+    }
+
+    fun safeOpenPreview(
+        handle: Long, fd: Int, nameHint: String,
+        formatHint: Int, manualRate: Int, manualCh: Int,
+        manualIlv: Int, manualW: Int, manualH: Int, manualSbsAlign: Int
+    ): String {
+        if (!isLoaded || handle == 0L) {
+            val msg = if (!isLoaded) loadError.ifBlank { "libpsxavenc.so not loaded in this APK" } else "Preview handle unavailable"
+            return JSONObject().put("ok", false).put("error", msg).toString()
+        }
+        return try {
+            nativeOpenPreview(handle, fd, nameHint, formatHint, manualRate, manualCh, manualIlv, manualW, manualH, manualSbsAlign)
+        } catch (t: Throwable) {
+            JSONObject().put("ok", false).put("error", t.message ?: "JNI open failed").toString()
+        }
+    }
+
+    fun safeGetPreviewInfo(handle: Long): String {
+        if (!isLoaded || handle == 0L) return ""
+        return try { nativeGetPreviewInfo(handle) } catch (_: Throwable) { "" }
+    }
+
+    fun safeStartPreview(handle: Long): Int =
+        if (!isLoaded || handle == 0L) -1 else try { nativeStartPreview(handle) } catch (_: Throwable) { -1 }
+
+    fun safePausePreview(handle: Long): Int =
+        if (!isLoaded || handle == 0L) -1 else try { nativePausePreview(handle) } catch (_: Throwable) { -1 }
+
+    fun safeResumePreview(handle: Long): Int =
+        if (!isLoaded || handle == 0L) -1 else try { nativeResumePreview(handle) } catch (_: Throwable) { -1 }
+
+    fun safeStopPreview(handle: Long): Int =
+        if (!isLoaded || handle == 0L) -1 else try { nativeStopPreview(handle) } catch (_: Throwable) { -1 }
+
+    fun safeSeekPreview(handle: Long, targetMs: Long): Int =
+        if (!isLoaded || handle == 0L) -1 else try { nativeSeekPreview(handle, targetMs) } catch (_: Throwable) { -1 }
+
+    fun safeSetPreviewVolume(handle: Long, volume: Float, muted: Boolean) {
+        if (!isLoaded || handle == 0L) return
+        try { nativeSetPreviewVolume(handle, volume, muted) } catch (_: Throwable) {}
+    }
+
+    fun safeGetPreviewPosition(handle: Long): Long =
+        if (!isLoaded || handle == 0L) 0L else try { nativeGetPreviewPosition(handle) } catch (_: Throwable) { 0L }
+
+    fun safeGetPreviewStatistics(handle: Long): String {
+        if (!isLoaded || handle == 0L) return ""
+        return try { nativeGetPreviewStatistics(handle) } catch (_: Throwable) { "" }
+    }
+
+    fun safeCancelPreview(handle: Long) {
+        if (!isLoaded || handle == 0L) return
+        try { nativeCancelPreview(handle) } catch (_: Throwable) {}
+    }
+
+    fun safeReleasePreview(handle: Long) {
+        if (!isLoaded || handle == 0L) return
+        try { nativeReleasePreview(handle) } catch (_: Throwable) {}
+    }
+
+    fun safeSetPreviewSurface(handle: Long, surface: Surface?) {
+        if (!isLoaded || handle == 0L) return
+        try { nativeSetPreviewSurface(handle, surface) } catch (_: Throwable) {}
+    }
+
+    fun safeSetPreviewOptions(handle: Long, scaleMode: Int, audioOnly: Boolean, perfMode: Boolean) {
+        if (!isLoaded || handle == 0L) return
+        try { nativeSetPreviewOptions(handle, scaleMode, audioOnly, perfMode) } catch (_: Throwable) {}
+    }
+
+    fun safeReadPreviewAudio(handle: Long, directBuf: ByteBuffer, maxBytes: Int): Int =
+        if (!isLoaded || handle == 0L) -1 else try { nativeReadPreviewAudio(handle, directBuf, maxBytes) } catch (_: Throwable) { -1 }
 }

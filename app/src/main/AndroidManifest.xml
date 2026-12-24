@@ -24,6 +24,30 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.str" />
+                <data android:pathPattern=".*\\.STR" />
+                <data android:pathPattern=".*\\.strcd" />
+                <data android:pathPattern=".*\\.strv" />
+                <data android:pathPattern=".*\\.sbs" />
+                <data android:pathPattern=".*\\.xa" />
+                <data android:pathPattern=".*\\.XA" />
+                <data android:pathPattern=".*\\.xacd" />
+                <data android:pathPattern=".*\\.adp" />
+                <data android:pathPattern=".*\\.ADP" />
+                <data android:pathPattern=".*\\.spu" />
+                <data android:pathPattern=".*\\.vag" />
+                <data android:pathPattern=".*\\.VAG" />
+                <data android:pathPattern=".*\\.spui" />
+                <data android:pathPattern=".*\\.vagi" />
+            </intent-filter>
         </activity>
 
         <activity

@@ -1,5 +1,6 @@
 package com.csj486.psxencoderandroidv1
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.ImageButton
@@ -12,9 +13,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.csj486.psxencoderandroidv1.R
 import com.csj486.psxencoderandroidv1.about.AboutActivity
+import com.csj486.psxencoderandroidv1.about.AboutFragment
 import com.csj486.psxencoderandroidv1.pimp.PimpFragment
+import com.csj486.psxencoderandroidv1.preview.PreviewFragment
 import com.csj486.psxencoderandroidv1.ui.ConverterFragment
 import com.csj486.psxencoderandroidv1.ui.EncoderFragment
 import com.csj486.psxencoderandroidv1.ui.HomeFragment
@@ -25,6 +27,9 @@ import kotlinx.coroutines.launch
 /**
  * Classic Android Holo Dark shell using FragmentActivity (NOT AppCompatActivity,
  * because AppCompat requires Theme.AppCompat and rejects @android:style/Theme.Holo).
+ *
+ * Supports 7 adaptive destinations:
+ * 0: Home, 1: Encoder, 2: Converter, 3: Preview, 4: PiMP, 5: Settings, 6: About.
  */
 class MainActivity : FragmentActivity() {
 
@@ -48,8 +53,10 @@ class MainActivity : FragmentActivity() {
             Triple(findViewById(R.id.tab_home), findViewById(R.id.tab_home_text), findViewById(R.id.tab_home_indicator)),
             Triple(findViewById(R.id.tab_encoder), findViewById(R.id.tab_encoder_text), findViewById(R.id.tab_encoder_indicator)),
             Triple(findViewById(R.id.tab_converter), findViewById(R.id.tab_converter_text), findViewById(R.id.tab_converter_indicator)),
+            Triple(findViewById(R.id.tab_preview), findViewById(R.id.tab_preview_text), findViewById(R.id.tab_preview_indicator)),
             Triple(findViewById(R.id.tab_pimp), findViewById(R.id.tab_pimp_text), findViewById(R.id.tab_pimp_indicator)),
-            Triple(findViewById(R.id.tab_settings), findViewById(R.id.tab_settings_text), findViewById(R.id.tab_settings_indicator))
+            Triple(findViewById(R.id.tab_settings), findViewById(R.id.tab_settings_text), findViewById(R.id.tab_settings_indicator)),
+            Triple(findViewById(R.id.tab_about), findViewById(R.id.tab_about_text), findViewById(R.id.tab_about_indicator))
         )
 
         tabViews.forEachIndexed { idx, (container, _, _) ->
@@ -57,7 +64,9 @@ class MainActivity : FragmentActivity() {
         }
 
         if (savedInstanceState == null) {
-            showTab(0)
+            if (!handleIncomingMediaIntent(intent)) {
+                showTab(0)
+            }
         }
 
         lifecycleScope.launch {
@@ -80,6 +89,23 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingMediaIntent(intent)
+    }
+
+    private fun handleIncomingMediaIntent(intent: Intent?): Boolean {
+        if (intent == null) return false
+        val uri = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data
+            else -> null
+        } ?: return false
+        viewModel.enqueuePreviewUri(uri)
+        showTab(3)
+        return true
+    }
+
     private fun showTab(index: Int) {
         val activeColor = ContextCompat.getColor(this, R.color.holo_text_primary)
         val inactiveColor = ContextCompat.getColor(this, R.color.holo_text_secondary)
@@ -100,8 +126,10 @@ class MainActivity : FragmentActivity() {
             0 -> HomeFragment()
             1 -> EncoderFragment()
             2 -> ConverterFragment()
-            3 -> PimpFragment()
-            else -> SettingsFragment()
+            3 -> PreviewFragment()
+            4 -> PimpFragment()
+            5 -> SettingsFragment()
+            else -> AboutFragment()
         }
         fm.beginTransaction().replace(R.id.fragment_container, frag, tag).commit()
     }

@@ -1,7 +1,10 @@
 #include "psxavenc_api.h"
 #include "psxavenc_log.h"
+#include "psxavenc_preview.h"
 
+#include <android/native_window_jni.h>
 #include <jni.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -315,6 +318,143 @@ static jstring jni_convert_fd(JNIEnv *env, jclass clazz,
 	return (*env)->NewStringUTF(env, json);
 }
 
+static psx_preview_t *as_preview(jlong handle) {
+	return handle != 0 ? (psx_preview_t *)(intptr_t)handle : NULL;
+}
+
+static jlong jni_create_preview(JNIEnv *env, jclass clazz) {
+	(void)env; (void)clazz;
+	psx_preview_t *p = psx_preview_create();
+	return (jlong)(intptr_t)p;
+}
+
+static jstring jni_open_preview(JNIEnv *env, jclass clazz,
+                                jlong handle, jint fd, jstring nameHint,
+                                jint formatHint, jint manualRate, jint manualCh,
+                                jint manualIlv, jint manualW, jint manualH,
+                                jint manualSbsAlign) {
+	(void)clazz;
+	psx_preview_t *p = as_preview(handle);
+	if (!p) {
+		return (*env)->NewStringUTF(env, "{\"ok\":false,\"error\":\"Preview handle is null\"}");
+	}
+	char hint[160];
+	get_str_into(env, nameHint, hint, sizeof(hint));
+	psx_preview_open_opts_t opts;
+	memset(&opts, 0, sizeof(opts));
+	opts.format_hint = formatHint;
+	opts.manual_sample_rate = manualRate;
+	opts.manual_channels = manualCh;
+	opts.manual_interleave = manualIlv;
+	opts.manual_width = manualW;
+	opts.manual_height = manualH;
+	opts.manual_sbs_align = manualSbsAlign;
+
+	(void)psx_preview_open_fd(p, fd, hint[0] ? hint : "media", &opts);
+	char json[2048];
+	psx_preview_get_info_json(p, json, sizeof(json));
+	return (*env)->NewStringUTF(env, json);
+}
+
+static jstring jni_get_preview_info(JNIEnv *env, jclass clazz, jlong handle) {
+	(void)clazz;
+	psx_preview_t *p = as_preview(handle);
+	if (!p) {
+		return (*env)->NewStringUTF(env, "{\"ok\":false,\"error\":\"Preview handle is null\"}");
+	}
+	char json[2048];
+	psx_preview_get_info_json(p, json, sizeof(json));
+	return (*env)->NewStringUTF(env, json);
+}
+
+static jint jni_start_preview(JNIEnv *env, jclass clazz, jlong handle) {
+	(void)env; (void)clazz;
+	return (jint)psx_preview_start(as_preview(handle));
+}
+
+static jint jni_pause_preview(JNIEnv *env, jclass clazz, jlong handle) {
+	(void)env; (void)clazz;
+	return (jint)psx_preview_pause(as_preview(handle));
+}
+
+static jint jni_resume_preview(JNIEnv *env, jclass clazz, jlong handle) {
+	(void)env; (void)clazz;
+	return (jint)psx_preview_resume(as_preview(handle));
+}
+
+static jint jni_stop_preview(JNIEnv *env, jclass clazz, jlong handle) {
+	(void)env; (void)clazz;
+	return (jint)psx_preview_stop(as_preview(handle));
+}
+
+static jint jni_seek_preview(JNIEnv *env, jclass clazz, jlong handle, jlong targetMs) {
+	(void)env; (void)clazz;
+	return (jint)psx_preview_seek(as_preview(handle), (int64_t)targetMs);
+}
+
+static void jni_set_preview_volume(JNIEnv *env, jclass clazz, jlong handle, jfloat volume, jboolean muted) {
+	(void)env; (void)clazz;
+	psx_preview_set_volume(as_preview(handle), (float)volume, muted ? true : false);
+}
+
+static jlong jni_get_preview_position(JNIEnv *env, jclass clazz, jlong handle) {
+	(void)env; (void)clazz;
+	return (jlong)psx_preview_get_position_ms(as_preview(handle));
+}
+
+static jstring jni_get_preview_statistics(JNIEnv *env, jclass clazz, jlong handle) {
+	(void)clazz;
+	psx_preview_t *p = as_preview(handle);
+	if (!p) {
+		return (*env)->NewStringUTF(env, "{\"state\":\"IDLE\"}");
+	}
+	char json[1024];
+	psx_preview_get_stats_json(p, json, sizeof(json));
+	return (*env)->NewStringUTF(env, json);
+}
+
+static void jni_cancel_preview(JNIEnv *env, jclass clazz, jlong handle) {
+	(void)env; (void)clazz;
+	psx_preview_cancel(as_preview(handle));
+}
+
+static void jni_release_preview(JNIEnv *env, jclass clazz, jlong handle) {
+	(void)env; (void)clazz;
+	psx_preview_t *p = as_preview(handle);
+	if (p) psx_preview_destroy(p);
+}
+
+static void jni_set_preview_surface(JNIEnv *env, jclass clazz, jlong handle, jobject surface) {
+	(void)clazz;
+	psx_preview_t *p = as_preview(handle);
+	if (!p) return;
+	if (!surface) {
+		psx_preview_set_window(p, NULL);
+		return;
+	}
+	ANativeWindow *win = ANativeWindow_fromSurface(env, surface);
+	psx_preview_set_window(p, win);
+	if (win) ANativeWindow_release(win);
+}
+
+static void jni_set_preview_options(JNIEnv *env, jclass clazz, jlong handle,
+                                    jint scaleMode, jboolean audioOnly, jboolean perfMode) {
+	(void)env; (void)clazz;
+	psx_preview_set_options(as_preview(handle), (int)scaleMode,
+	                        audioOnly ? true : false, perfMode ? true : false);
+}
+
+static jint jni_read_preview_audio(JNIEnv *env, jclass clazz, jlong handle,
+                                   jobject directBuf, jint maxBytes) {
+	(void)clazz;
+	psx_preview_t *p = as_preview(handle);
+	if (!p || !directBuf || maxBytes <= 0) return -1;
+	void *addr = (*env)->GetDirectBufferAddress(env, directBuf);
+	jlong cap = (*env)->GetDirectBufferCapacity(env, directBuf);
+	if (!addr || cap < (jlong)maxBytes) return -1;
+	return (jint)psx_preview_read_audio_pcm(p, (uint8_t *)addr, (int)maxBytes);
+}
+
 static const JNINativeMethod NATIVE_METHODS[] = {
 	{ "nativeGetBuildInfoJson", "()Ljava/lang/String;", (void *)jni_get_build_info_json },
 	{ "nativeGetConverterCapsJson", "()Ljava/lang/String;", (void *)jni_get_converter_caps_json },
@@ -324,7 +464,23 @@ static const JNINativeMethod NATIVE_METHODS[] = {
 	{ "nativeEncodeFd", "(IILjava/lang/String;IIIIIIIIIIIIIIIIIIIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/csj486/psxencoderandroidv1/nativebridge/NativeProgressCallback;)Ljava/lang/String;", (void *)jni_encode_fd },
 	{ "nativeVerifyFd", "(IIIIIZ)Ljava/lang/String;", (void *)jni_verify_fd },
 	{ "nativeProbePsxFd", "(IIIII)Ljava/lang/String;", (void *)jni_probe_psx_fd },
-	{ "nativeConvertFd", "(IIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;IIIIIIIIIIIIIIIIIILcom/csj486/psxencoderandroidv1/nativebridge/NativeProgressCallback;)Ljava/lang/String;", (void *)jni_convert_fd }
+	{ "nativeConvertFd", "(IIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;IIIIIIIIIIIIIIIIIILcom/csj486/psxencoderandroidv1/nativebridge/NativeProgressCallback;)Ljava/lang/String;", (void *)jni_convert_fd },
+	{ "nativeCreatePreview", "()J", (void *)jni_create_preview },
+	{ "nativeOpenPreview", "(JILjava/lang/String;IIIIIII)Ljava/lang/String;", (void *)jni_open_preview },
+	{ "nativeGetPreviewInfo", "(J)Ljava/lang/String;", (void *)jni_get_preview_info },
+	{ "nativeStartPreview", "(J)I", (void *)jni_start_preview },
+	{ "nativePausePreview", "(J)I", (void *)jni_pause_preview },
+	{ "nativeResumePreview", "(J)I", (void *)jni_resume_preview },
+	{ "nativeStopPreview", "(J)I", (void *)jni_stop_preview },
+	{ "nativeSeekPreview", "(JJ)I", (void *)jni_seek_preview },
+	{ "nativeSetPreviewVolume", "(JFZ)V", (void *)jni_set_preview_volume },
+	{ "nativeGetPreviewPosition", "(J)J", (void *)jni_get_preview_position },
+	{ "nativeGetPreviewStatistics", "(J)Ljava/lang/String;", (void *)jni_get_preview_statistics },
+	{ "nativeCancelPreview", "(J)V", (void *)jni_cancel_preview },
+	{ "nativeReleasePreview", "(J)V", (void *)jni_release_preview },
+	{ "nativeSetPreviewSurface", "(JLandroid/view/Surface;)V", (void *)jni_set_preview_surface },
+	{ "nativeSetPreviewOptions", "(JIZZ)V", (void *)jni_set_preview_options },
+	{ "nativeReadPreviewAudio", "(JLjava/nio/ByteBuffer;I)I", (void *)jni_read_preview_audio }
 };
 
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {

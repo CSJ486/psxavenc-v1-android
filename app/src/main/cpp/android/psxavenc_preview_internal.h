@@ -1,0 +1,177 @@
+#ifndef PSXAVENC_PREVIEW_INTERNAL_H
+#define PSXAVENC_PREVIEW_INTERNAL_H
+
+#include "psxavenc_preview.h"
+#include "psxavenc_gl.h"
+#include "psxavenc_avio.h"
+#include "psxavenc_psxdec.h"
+
+#include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
+#include <libswresample/swresample.h>
+#include <pthread.h>
+
+#define PV_VPKT_CAP 8
+#define PV_VFRAME_CAP 4
+#define PV_PCM_RING_BYTES (192 * 1024)
+
+typedef enum {
+	PV_STATE_IDLE = 0,
+	PV_STATE_OPENED = 1,
+	PV_STATE_PLAYING = 2,
+	PV_STATE_PAUSED = 3,
+	PV_STATE_STOPPED = 4,
+	PV_STATE_COMPLETED = 5,
+	PV_STATE_ERROR = 6
+} pv_state_t;
+
+typedef struct {
+	uint8_t *data;
+	size_t cap;
+	size_t len;
+	int64_t pts_ms;
+	int width;
+	int height;
+	bool is_ffmpeg;
+	AVPacket *ff_pkt;
+} pv_vpkt_t;
+
+typedef struct {
+	uint8_t *y;
+	uint8_t *u;
+	uint8_t *v;
+	int y_stride;
+	int u_stride;
+	int v_stride;
+	int width;
+	int height;
+	int64_t pts_ms;
+	bool full_range;
+} pv_vframe_t;
+
+struct psx_preview_s {
+	pthread_mutex_t mu;
+	pthread_cond_t cv_vpkt_not_full;
+	pthread_cond_t cv_vpkt_not_empty;
+	pthread_cond_t cv_vframe_not_full;
+	pthread_cond_t cv_vframe_not_empty;
+	pthread_cond_t cv_pcm_not_full;
+	pthread_cond_t cv_pcm_not_empty;
+	pthread_cond_t cv_state;
+
+	pv_state_t state;
+	bool stop_req;
+	bool cancel_req;
+	bool demux_eof;
+	bool video_dec_eof;
+	bool seek_req;
+	int64_t seek_target_ms;
+	bool threads_running;
+
+	pthread_t demux_th;
+	pthread_t vdec_th;
+	pthread_t render_th;
+
+	/* Source metadata */
+	int fd;
+	int64_t file_size;
+	char file_name[160];
+	int psx_format; /* format_t or -1 if FFmpeg generic */
+	bool use_ffmpeg_demux;
+	bool is_seekable;
+	bool has_video;
+	bool has_audio;
+	char format_name[32];
+	char video_codec[32];
+	char audio_codec[32];
+	char error_msg[256];
+	int width;
+	int height;
+	int fps_num;
+	int fps_den;
+	int bs_version;
+	int frame_count;
+	int sample_rate;
+	int channels;
+	int bits_per_sample;
+	int sector_size;
+	int interleave;
+	int sbs_align;
+	int loop_point_ms;
+	int64_t duration_ms;
+	int64_t data_offset;
+	uint32_t adp_block_size;
+
+	/* Options */
+	int scale_mode;
+	bool audio_only;
+	bool perf_mode;
+	float volume;
+	bool muted;
+
+	/* Renderer */
+	psx_gl_renderer_t *gl;
+	ANativeWindow *pending_window;
+	bool window_dirty;
+
+	/* FFmpeg demux/decode context (optional) */
+	AVFormatContext *ff_fmt;
+	psxavenc_avio_fd_ctx_t *ff_avio;
+	int ff_v_idx;
+	int ff_a_idx;
+	AVCodecContext *ff_v_ctx;
+	AVCodecContext *ff_a_ctx;
+	struct SwrContext *ff_swr;
+	AVFrame *ff_v_frame;
+	AVFrame *ff_a_frame;
+
+	/* Bounded video packet ring */
+	pv_vpkt_t vpkts[PV_VPKT_CAP];
+	int vpkt_head;
+	int vpkt_tail;
+	int vpkt_count;
+
+	/* Bounded decoded video frame ring */
+	pv_vframe_t vframes[PV_VFRAME_CAP];
+	int vframe_head;
+	int vframe_tail;
+	int vframe_count;
+
+	/* Bounded PCM S16 ring buffer */
+	uint8_t *pcm_ring;
+	size_t pcm_head;
+	size_t pcm_tail;
+	size_t pcm_count;
+
+	/* Master playback clock */
+	double clock_base_sec;
+	int64_t clock_base_ms;
+	int64_t current_pos_ms;
+	int64_t audio_frames_played;
+
+	/* Real runtime diagnostics */
+	double init_time_ms;
+	double fps_window_start_sec;
+	int fps_window_frames;
+	double measured_fps;
+	int64_t frames_decoded;
+	int64_t frames_rendered;
+	int64_t frames_dropped;
+	int64_t decoder_errors;
+	bool surface_lost;
+};
+
+double pv_monotonic_sec(void);
+void pv_json_escape(const char *src, char *dst, size_t dst_size);
+int pv_pcm_push_locked(psx_preview_t *p, const uint8_t *data, size_t len);
+int pv_vpkt_push_locked(psx_preview_t *p, const uint8_t *data, size_t len, int64_t pts_ms, int w, int h, AVPacket *ff_pkt);
+void pv_clear_queues_locked(psx_preview_t *p);
+bool pv_ensure_vframe_buf(pv_vframe_t *vf, int w, int h);
+
+/* FFmpeg fallback demux/decode helpers */
+bool pv_ff_open(psx_preview_t *p, int fd, const char *name_hint);
+void pv_ff_close(psx_preview_t *p);
+void pv_ff_demux_loop(psx_preview_t *p);
+bool pv_ff_decode_video_pkt(psx_preview_t *p, AVPacket *pkt, pv_vframe_t *out_vf);
+
+#endif /* PSXAVENC_PREVIEW_INTERNAL_H */

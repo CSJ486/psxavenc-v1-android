@@ -39,6 +39,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedTab = MutableStateFlow(0)
     val selectedTab: StateFlow<Int> = _selectedTab.asStateFlow()
 
+    private val _pendingPreviewUri = MutableStateFlow<Uri?>(null)
+    val pendingPreviewUri: StateFlow<Uri?> = _pendingPreviewUri.asStateFlow()
+
     // Encoder state
     private val _encQueue = MutableStateFlow<List<BatchQueueItem>>(emptyList())
     val encQueue: StateFlow<List<BatchQueueItem>> = _encQueue.asStateFlow()
@@ -85,7 +88,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectTab(index: Int) {
-        _selectedTab.value = index.coerceIn(0, 4)
+        _selectedTab.value = index.coerceIn(0, 6)
+    }
+
+    fun enqueuePreviewUri(uri: Uri) {
+        _pendingPreviewUri.value = uri
+        _selectedTab.value = 3
+    }
+
+    fun consumePendingPreviewUri() {
+        _pendingPreviewUri.value = null
     }
 
     fun refreshNativeStatus() {

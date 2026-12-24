@@ -264,6 +264,9 @@ jobs:
             test -f "${so}"
             "${LLVM_NM}" -D "${so}" | grep "JNI_OnLoad" >/dev/null
             "${LLVM_STRINGS}" "${so}" | grep "com/csj486/psxencoderandroidv1/nativebridge/NativePsxAvEnc" >/dev/null
+            for sym in nativeCreatePreview nativeOpenPreview nativeReadPreviewAudio nativeSetPreviewSurface; do
+              "${LLVM_STRINGS}" "${so}" | grep "${sym}" >/dev/null
+            done
             mkdir -p "dist-artifacts/native-libs/${abi}"
             cp "${so}" "dist-artifacts/native-libs/${abi}/libpsxavenc.so"
           done

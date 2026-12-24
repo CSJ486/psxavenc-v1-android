@@ -6,8 +6,10 @@
     <string name="tab_home">Home</string>
     <string name="tab_encoder">Encoder</string>
     <string name="tab_converter">Converter</string>
+    <string name="tab_preview">Preview</string>
     <string name="tab_pimp">PiMP</string>
     <string name="tab_settings">Settings</string>
+    <string name="tab_about">About</string>
 
     <string name="action_add_files">Add Files</string>
     <string name="action_pick_output">Output Folder</string>
@@ -54,4 +56,28 @@
     <string name="about_title">About &amp; Legal</string>
     <string name="action_open_about">About, Licenses &amp; Privacy</string>
     <string name="about_open_link_failed">No browser or compatible app available to open this link.</string>
+
+    <string name="preview_open_file">Open Media</string>
+    <string name="preview_loading">Opening media stream…</string>
+    <string name="preview_empty_title">PSX Audio &amp; Video Preview</string>
+    <string name="preview_empty_subtitle">Open STR, STRCD, STRV, SBS, XA, XACD, ADP, SPU, VAG, SPUI, VAGI, or FFmpeg media.</string>
+    <string name="preview_empty_desc">No media loaded</string>
+    <string name="preview_error_desc">Playback error</string>
+    <string name="preview_generic_error">Unable to open or decode this file.</string>
+    <string name="preview_audio_only_desc">Audio-only media preview</string>
+    <string name="preview_surface_lost">Video surface lost — waiting to reattach…</string>
+    <string name="preview_not_seekable">Non-seekable</string>
+    <string name="preview_play_desc">Play</string>
+    <string name="preview_pause_desc">Pause</string>
+    <string name="preview_stop_desc">Stop</string>
+    <string name="preview_prev_desc">Previous item</string>
+    <string name="preview_next_desc">Next item</string>
+    <string name="preview_rew_desc">Seek backward 5 seconds</string>
+    <string name="preview_ff_desc">Seek forward 5 seconds</string>
+    <string name="preview_mute_desc">Mute audio</string>
+    <string name="preview_unmute_desc">Unmute audio</string>
+    <string name="preview_fullscreen_desc">Enter full screen</string>
+    <string name="preview_exit_fullscreen_desc">Exit full screen</string>
+    <string name="preview_playlist_desc">Open playlist</string>
+    <string name="preview_more_desc">More preview options</string>
 </resources>

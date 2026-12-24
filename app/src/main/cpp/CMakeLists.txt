@@ -59,6 +59,9 @@ add_library(psxavenc SHARED
     android/psxavenc_verify.c
     android/psxavenc_psxdec.c
     android/psxavenc_convert.c
+    android/psxavenc_gl.c
+    android/psxavenc_preview.c
+    android/psxavenc_preview_ff.c
     android/psxavenc_jni.c
 )
 
@@ -94,6 +97,9 @@ target_link_options(psxavenc PRIVATE
 )
 
 find_library(ANDROID_LOG_LIB log REQUIRED)
+find_library(ANDROID_SYS_LIB android REQUIRED)
+find_library(EGL_LIB EGL REQUIRED)
+find_library(GLESV2_LIB GLESv2 REQUIRED)
 find_library(ZLIB_LIB z REQUIRED)
 find_library(MATH_LIB m REQUIRED)
 
@@ -104,6 +110,9 @@ target_link_libraries(psxavenc PRIVATE
     "${FFMPEG_LIB_DIR}/libswresample.a"
     "${FFMPEG_LIB_DIR}/libswscale.a"
     "${FFMPEG_LIB_DIR}/libavutil.a"
+    ${ANDROID_SYS_LIB}
+    ${EGL_LIB}
+    ${GLESV2_LIB}
     ${ZLIB_LIB}
     ${MATH_LIB}
     ${ANDROID_LOG_LIB}

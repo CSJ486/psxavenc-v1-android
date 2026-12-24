@@ -760,6 +760,11 @@ static void *vdec_thread_fn(void *arg) {
 }
 
 static void handle_window_update_on_render_thread(psx_preview_t *p) {
+	pv_vframe_t local_last;
+	memset(&local_last, 0, sizeof(local_last));
+	char gl_err[160];
+	gl_err[0] = '\0';
+
 	pthread_mutex_lock(&p->mu);
 	if (!p->window_dirty) {
 		pthread_mutex_unlock(&p->mu);
@@ -769,7 +774,8 @@ static void handle_window_update_on_render_thread(psx_preview_t *p) {
 	uint64_t gen = p->pending_surface_gen;
 	p->pending_window = NULL;
 	p->window_dirty = false;
-	bool should_redraw = p->has_last_vframe && !p->audio_only;
+	bool should_redraw = (w != NULL && p->has_last_vframe && !p->audio_only &&
+	                      pv_copy_vframe(&local_last, &p->last_vframe));
 	int scale = p->scale_mode;
 	pthread_mutex_unlock(&p->mu);
 
@@ -780,14 +786,20 @@ static void handle_window_update_on_render_thread(psx_preview_t *p) {
 	if (w && ok && should_redraw) {
 		redraw_ok = psx_gl_render_yuv420p(
 			p->gl,
-			p->last_vframe.y, p->last_vframe.y_stride,
-			p->last_vframe.u, p->last_vframe.u_stride,
-			p->last_vframe.v, p->last_vframe.v_stride,
-			p->last_vframe.width, p->last_vframe.height,
-			scale, p->last_vframe.full_range, &lost_on_redraw);
+			local_last.y, local_last.y_stride,
+			local_last.u, local_last.u_stride,
+			local_last.v, local_last.v_stride,
+			local_last.width, local_last.height,
+			scale, local_last.full_range, &lost_on_redraw);
 	}
-	const char *gl_err = psx_gl_get_last_error(p->gl);
+	const char *err_src = psx_gl_get_last_error(p->gl);
+	if (err_src && err_src[0]) {
+		snprintf(gl_err, sizeof(gl_err), "%s", err_src);
+	}
 	pthread_mutex_unlock(&p->gl_mu);
+	free(local_last.y);
+	free(local_last.u);
+	free(local_last.v);
 	if (w) ANativeWindow_release(w);
 
 	pthread_mutex_lock(&p->mu);
@@ -827,7 +839,7 @@ static void handle_window_update_on_render_thread(psx_preview_t *p) {
 		p->surface_attached = false;
 		p->surface_lost = true;
 		p->surface_lost_since_sec = pv_monotonic_sec();
-		pv_set_failure_locked(p, "EGL_INIT", (gl_err && gl_err[0]) ? gl_err : "Failed to initialize EGL surface");
+		pv_set_failure_locked(p, "EGL_INIT", gl_err[0] ? gl_err : "Failed to initialize EGL surface");
 		if (p->state == PV_STATE_PLAYING || p->state == PV_STATE_RESUMING) {
 			p->resume_after_surface = true;
 			p->state = PV_STATE_SURFACE_LOST;
@@ -943,14 +955,18 @@ static void *render_thread_fn(void *arg) {
 		double ren_t0 = pv_monotonic_sec();
 		bool rendered = true;
 		bool lost = false;
-		const char *gl_err = NULL;
+		char gl_err[160];
+		gl_err[0] = '\0';
 		if (!audio_only && p->gl && copied) {
 			pthread_mutex_lock(&p->gl_mu);
 			rendered = psx_gl_render_yuv420p(
 				p->gl, local_vf.y, local_vf.y_stride, local_vf.u, local_vf.u_stride,
 				local_vf.v, local_vf.v_stride, w, h, scale, full_range, &lost);
 			if (!rendered) {
-				gl_err = psx_gl_get_last_error(p->gl);
+				const char *err_src = psx_gl_get_last_error(p->gl);
+				if (err_src && err_src[0]) {
+					snprintf(gl_err, sizeof(gl_err), "%s", err_src);
+				}
 			}
 			pthread_mutex_unlock(&p->gl_mu);
 		}
@@ -971,7 +987,7 @@ static void *render_thread_fn(void *arg) {
 			if (!paused_preview) {
 				p->state = PV_STATE_SURFACE_LOST;
 			}
-			if (gl_err && gl_err[0]) {
+			if (gl_err[0]) {
 				pv_set_failure_locked(p, "SURFACE_LOST", gl_err);
 			} else {
 				pv_set_failure_locked(p, "SURFACE_LOST", "Video surface lost — waiting to reattach");
@@ -1014,7 +1030,7 @@ static void *render_thread_fn(void *arg) {
 			if (!p->has_audio) p->current_pos_ms = pts;
 		} else {
 			p->decoder_errors++;
-			if (gl_err && gl_err[0]) {
+			if (gl_err[0]) {
 				pv_set_failure_locked(p, "GL_RENDER", gl_err);
 			}
 		}
@@ -1661,8 +1677,13 @@ void psx_preview_set_window(psx_preview_t *p, ANativeWindow *window) {
 		p->pending_window = NULL;
 	}
 	if (!p->threads_running) {
+		pv_vframe_t local_last;
+		memset(&local_last, 0, sizeof(local_last));
+		char gl_err[160];
+		gl_err[0] = '\0';
 		p->window_dirty = false;
-		bool should_redraw = p->has_last_vframe && !p->audio_only;
+		bool should_redraw = (window != NULL && p->has_last_vframe && !p->audio_only &&
+		                      pv_copy_vframe(&local_last, &p->last_vframe));
 		int scale = p->scale_mode;
 		pthread_mutex_unlock(&p->mu);
 
@@ -1672,17 +1693,23 @@ void psx_preview_set_window(psx_preview_t *p, ANativeWindow *window) {
 			bool lost = false;
 			(void)psx_gl_render_yuv420p(
 				p->gl,
-				p->last_vframe.y, p->last_vframe.y_stride,
-				p->last_vframe.u, p->last_vframe.u_stride,
-				p->last_vframe.v, p->last_vframe.v_stride,
-				p->last_vframe.width, p->last_vframe.height,
-				scale, p->last_vframe.full_range, &lost);
+				local_last.y, local_last.y_stride,
+				local_last.u, local_last.u_stride,
+				local_last.v, local_last.v_stride,
+				local_last.width, local_last.height,
+				scale, local_last.full_range, &lost);
 		}
-		const char *gl_err = psx_gl_get_last_error(p->gl);
+		const char *err_src = psx_gl_get_last_error(p->gl);
+		if (err_src && err_src[0]) {
+			snprintf(gl_err, sizeof(gl_err), "%s", err_src);
+		}
 		/* Release EGLContext binding from the caller/UI thread so render_thread_fn
 		 * can bind it without EGL_BAD_ACCESS once playback starts. */
 		psx_gl_release_thread(p->gl);
 		pthread_mutex_unlock(&p->gl_mu);
+		free(local_last.y);
+		free(local_last.u);
+		free(local_last.v);
 		if (window) ANativeWindow_release(window);
 
 		pthread_mutex_lock(&p->mu);
@@ -1705,7 +1732,7 @@ void psx_preview_set_window(psx_preview_t *p, ANativeWindow *window) {
 		} else {
 			p->surface_attached = false;
 			p->surface_lost = true;
-			pv_set_failure_locked(p, "EGL_INIT", (gl_err && gl_err[0]) ? gl_err : "EGL surface creation failed");
+			pv_set_failure_locked(p, "EGL_INIT", gl_err[0] ? gl_err : "EGL surface creation failed");
 		}
 		pthread_cond_broadcast(&p->cv_state);
 		pthread_mutex_unlock(&p->mu);

@@ -29,8 +29,11 @@ class PreviewController(
     private val onFocusGainResume: () -> Unit,
     private val onLog: (String) -> Unit
 ) {
+    private val handleLock = Any()
+    private val audioTrackLock = Any()
     @Volatile private var handle: Long = 0L
     @Volatile private var currentSurface: Surface? = null
+    @Volatile private var currentSurfaceOwner: java.lang.ref.WeakReference<Any>? = null
     private val audioThreadRunning = AtomicBoolean(false)
     @Volatile private var audioThread: Thread? = null
     @Volatile private var audioTrack: AudioTrack? = null
@@ -77,26 +80,38 @@ class PreviewController(
         }
     }
 
-    fun ensureHandle(): Long {
+    fun ensureHandle(): Long = synchronized(handleLock) {
         if (handle == 0L && NativePsxAvEnc.isLoaded) {
             handle = NativePsxAvEnc.safeCreatePreview()
-            currentSurface?.let { surf ->
+            currentSurface?.takeIf { it.isValid }?.let { surf ->
                 if (handle != 0L) NativePsxAvEnc.safeSetPreviewSurface(handle, surf)
             }
         }
-        return handle
+        handle
     }
 
-    fun setSurface(surface: Surface?) {
+    fun setSurface(surface: Surface?, owner: Any? = null) = synchronized(handleLock) {
         val validSurface = if (surface != null && surface.isValid) surface else null
+        if (validSurface == null && owner != null) {
+            val activeOwner = currentSurfaceOwner?.get()
+            if (activeOwner != null && activeOwner !== owner) {
+                // Ignore stale surfaceDestroyed/onRelease from a previous SurfaceView during transitions.
+                return
+            }
+        }
         currentSurface = validSurface
+        currentSurfaceOwner = if (validSurface != null && owner != null) {
+            java.lang.ref.WeakReference(owner)
+        } else {
+            null
+        }
         val h = handle
         if (h != 0L) {
             NativePsxAvEnc.safeSetPreviewSurface(h, validSurface)
         }
     }
 
-    fun reattachSurface() {
+    fun reattachSurface() = synchronized(handleLock) {
         val h = handle
         if (h == 0L) return
         val surf = currentSurface?.takeIf { it.isValid }
@@ -181,11 +196,14 @@ class PreviewController(
             registerNoisyReceiver()
             startAudioThread(h, info.sampleRate, info.channels)
         } else if (resumeAudio) {
-            try {
-                if (audioTrack?.playState != AudioTrack.PLAYSTATE_PLAYING) {
-                    audioTrack?.play()
-                }
-            } catch (_: Throwable) {}
+            synchronized(audioTrackLock) {
+                try {
+                    val tr = audioTrack
+                    if (tr != null && tr.state == AudioTrack.STATE_INITIALIZED && tr.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                        tr.play()
+                    }
+                } catch (_: Throwable) {}
+            }
         }
     }
 
@@ -195,9 +213,14 @@ class PreviewController(
         if (h != 0L) {
             NativePsxAvEnc.safePausePreview(h)
         }
-        try {
-            audioTrack?.pause()
-        } catch (_: Throwable) {}
+        synchronized(audioTrackLock) {
+            try {
+                val tr = audioTrack
+                if (tr != null && tr.state == AudioTrack.STATE_INITIALIZED) {
+                    tr.pause()
+                }
+            } catch (_: Throwable) {}
+        }
     }
 
     fun resume(hasAudio: Boolean) {
@@ -210,11 +233,14 @@ class PreviewController(
             }
             NativePsxAvEnc.safeResumePreview(h)
         }
-        try {
-            if (audioTrack?.playState != AudioTrack.PLAYSTATE_PLAYING) {
-                audioTrack?.play()
-            }
-        } catch (_: Throwable) {}
+        synchronized(audioTrackLock) {
+            try {
+                val tr = audioTrack
+                if (tr != null && tr.state == AudioTrack.STATE_INITIALIZED && tr.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                    tr.play()
+                }
+            } catch (_: Throwable) {}
+        }
     }
 
     fun stop() {
@@ -261,9 +287,13 @@ class PreviewController(
         stopAudioThread()
         unregisterNoisyReceiver()
         abandonAudioFocus()
-        val h = handle
-        handle = 0L
-        currentSurface = null
+        val h: Long
+        synchronized(handleLock) {
+            h = handle
+            handle = 0L
+            currentSurface = null
+            currentSurfaceOwner = null
+        }
         if (h != 0L) {
             NativePsxAvEnc.safeCancelPreview(h)
             NativePsxAvEnc.safeSetPreviewSurface(h, null)
@@ -323,13 +353,17 @@ class PreviewController(
                 val curEpoch = audioSeekEpoch
                 if (curEpoch != lastEpoch) {
                     lastEpoch = curEpoch
-                    try {
-                        track.pause()
-                        track.flush()
-                        if (!audioPaused && audioThreadRunning.get()) {
-                            track.play()
-                        }
-                    } catch (_: Throwable) {}
+                    synchronized(audioTrackLock) {
+                        try {
+                            if (track.state == AudioTrack.STATE_INITIALIZED) {
+                                track.pause()
+                                track.flush()
+                                if (!audioPaused && audioThreadRunning.get()) {
+                                    track.play()
+                                }
+                            }
+                        } catch (_: Throwable) {}
+                    }
                     continue
                 }
                 if (audioPaused) {
@@ -367,12 +401,16 @@ class PreviewController(
                     if (written < 0) break
                 }
             }
-            try {
-                track.pause()
-                track.flush()
-                track.release()
-            } catch (_: Throwable) {}
-            if (audioTrack === track) audioTrack = null
+            synchronized(audioTrackLock) {
+                try {
+                    if (track.state == AudioTrack.STATE_INITIALIZED) {
+                        track.pause()
+                        track.flush()
+                    }
+                    track.release()
+                } catch (_: Throwable) {}
+                if (audioTrack === track) audioTrack = null
+            }
         }, "psx-preview-audio")
         t.isDaemon = true
         audioThread = t
@@ -389,15 +427,21 @@ class PreviewController(
                 t.join(500)
             } catch (_: InterruptedException) {}
         }
-        try {
-            audioTrack?.pause()
-            audioTrack?.flush()
-            audioTrack?.release()
-        } catch (_: Throwable) {}
-        audioTrack = null
+        synchronized(audioTrackLock) {
+            try {
+                audioTrack?.let { tr ->
+                    if (tr.state == AudioTrack.STATE_INITIALIZED) {
+                        tr.pause()
+                        tr.flush()
+                    }
+                    tr.release()
+                }
+            } catch (_: Throwable) {}
+            audioTrack = null
+        }
     }
 
-    private fun currentUnderrunCount(): Int {
+    private fun currentUnderrunCount(): Int = synchronized(audioTrackLock) {
         val tr = audioTrack ?: return 0
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             try { tr.underrunCount } catch (_: Throwable) { 0 }

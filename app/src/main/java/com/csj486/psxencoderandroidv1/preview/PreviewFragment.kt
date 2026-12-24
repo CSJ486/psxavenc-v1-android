@@ -82,14 +82,37 @@ class PreviewFragment : Fragment() {
         }
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!::previewViewModel.isInitialized) return
+        val cur = previewViewModel.uiState.value
+        if (cur.settings.autoFullscreenLandscape && cur.mediaInfo?.hasVideo == true) {
+            val isLandscape = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
+            if (isLandscape && !cur.isFullScreen) {
+                previewViewModel.setFullScreen(true)
+            } else if (!isLandscape && cur.isFullScreen) {
+                previewViewModel.setFullScreen(false)
+            }
+        }
+    }
+
     override fun onPause() {
-        previewViewModel.onHostPause()
+        if (::previewViewModel.isInitialized) {
+            previewViewModel.onHostPause()
+        }
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
-        previewViewModel.onHostResume()
+        if (::previewViewModel.isInitialized) {
+            previewViewModel.onHostResume()
+        }
+    }
+
+    override fun onDestroyView() {
+        (activity as? com.csj486.psxencoderandroidv1.MainActivity)?.setFullScreenChromeHidden(false)
+        super.onDestroyView()
     }
 
     private fun takeReadPermissionSafely(uri: android.net.Uri) {

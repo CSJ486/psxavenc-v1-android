@@ -86,16 +86,26 @@ fun PreviewVideoViewport(
     onToggleOverlay: () -> Unit,
     onRetrySurface: () -> Unit = {},
     onOpenSampleVideo: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fillContainer: Boolean = false,
+    onSurfaceChangedWithOwner: ((Surface?, Any) -> Unit)? = null
 ) {
     val info = state.mediaInfo
     val showVideoSurface = info?.hasVideo == true && !state.settings.audioOnly && state.nativeLoaded
-    val viewportAspect = if (state.isFullScreen) {
+    val viewportAspect = if (state.isFullScreen || fillContainer) {
         null
     } else if (info != null && info.width > 0 && info.height > 0) {
         (info.width.toFloat() / info.height.toFloat()).coerceIn(1.0f, 2.2f)
     } else {
         4f / 3f
+    }
+
+    val emitSurface: (Surface?, Any) -> Unit = { surface, owner ->
+        if (onSurfaceChangedWithOwner != null) {
+            onSurfaceChangedWithOwner(surface, owner)
+        } else {
+            onSurfaceChanged(surface)
+        }
     }
 
     Box(
@@ -118,10 +128,11 @@ fun PreviewVideoViewport(
                 modifier = Modifier.fillMaxSize().testTag("preview_surface_view"),
                 factory = { ctx ->
                     SurfaceView(ctx).apply {
-                        holder.addCallback(object : SurfaceHolder.Callback {
+                        val ownerView = this
+                        val cb = object : SurfaceHolder.Callback {
                             override fun surfaceCreated(holder: SurfaceHolder) {
                                 val s = holder.surface
-                                onSurfaceChanged(if (s != null && s.isValid) s else null)
+                                emitSurface(if (s != null && s.isValid) s else null, ownerView)
                             }
 
                             override fun surfaceChanged(
@@ -131,20 +142,24 @@ fun PreviewVideoViewport(
                                 height: Int
                             ) {
                                 val s = holder.surface
-                                onSurfaceChanged(if (s != null && s.isValid && width > 0 && height > 0) s else null)
+                                emitSurface(if (s != null && s.isValid && width > 0 && height > 0) s else null, ownerView)
                             }
 
                             override fun surfaceDestroyed(holder: SurfaceHolder) {
-                                onSurfaceChanged(null)
+                                emitSurface(null, ownerView)
                             }
-                        })
+                        }
+                        tag = cb
+                        holder.addCallback(cb)
                     }
                 },
                 onRelease = { view ->
-                    val s = view.holder.surface
-                    if (s == null || !s.isValid) {
-                        onSurfaceChanged(null)
+                    val cb = view.tag as? SurfaceHolder.Callback
+                    if (cb != null) {
+                        view.holder.removeCallback(cb)
+                        view.tag = null
                     }
+                    emitSurface(null, view)
                 }
             )
         }

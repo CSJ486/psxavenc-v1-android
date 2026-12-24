@@ -228,6 +228,10 @@ static bool ensure_program_and_textures(psx_gl_renderer_t *r, int w, int h) {
 		}
 	}
 
+	if (w < 2 || h < 2) {
+		set_str(r->egl_status, sizeof(r->egl_status), "GL_ERROR");
+		return false;
+	}
 	if (!r->tex_y || !r->tex_u || !r->tex_v || r->tex_w != w || r->tex_h != h) {
 		if (!r->tex_y) glGenTextures(1, &r->tex_y);
 		if (!r->tex_u) glGenTextures(1, &r->tex_u);
@@ -448,6 +452,7 @@ bool psx_gl_set_window(psx_gl_renderer_t *r, ANativeWindow *window) {
 }
 
 static bool upload_plane(psx_gl_renderer_t *r, GLuint tex, const uint8_t *data, int stride, int w, int h) {
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 	glBindTexture(GL_TEXTURE_2D, tex);
 	if (stride == w) {
 		glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_LUMINANCE, GL_UNSIGNED_BYTE, data);

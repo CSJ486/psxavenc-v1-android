@@ -47,7 +47,11 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
     )
 
     fun attachSurface(surface: Surface?) {
-        controller.setSurface(surface)
+        attachSurface(surface, owner = null)
+    }
+
+    fun attachSurface(surface: Surface?, owner: Any?) {
+        controller.setSurface(surface, owner)
         if (surface != null && surface.isValid) {
             _uiState.update { cur ->
                 if (cur.stats.surfaceLost) {

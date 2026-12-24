@@ -131,6 +131,54 @@ class MainActivity : FragmentActivity() {
             5 -> SettingsFragment()
             else -> AboutFragment()
         }
+        if (index != 3) {
+            setFullScreenChromeHidden(false)
+        }
         fm.beginTransaction().replace(R.id.fragment_container, frag, tag).commit()
+    }
+
+    /**
+     * Hides or restores the Holo action bar and tab bar/rail so landscape fullscreen
+     * video in the Preview tab can occupy the full window on both phone and w720dp layouts.
+     */
+    fun setFullScreenChromeHidden(hidden: Boolean) {
+        val vis = if (hidden) View.GONE else View.VISIBLE
+        val actionBar = findViewById<View>(R.id.holo_action_bar) ?: return
+        actionBar.visibility = vis
+        val root = actionBar.parent as? LinearLayout
+        if (root != null) {
+            val abIdx = root.indexOfChild(actionBar)
+            if (abIdx >= 0 && abIdx + 1 < root.childCount) {
+                val blueDivider = root.getChildAt(abIdx + 1)
+                if (blueDivider.id != R.id.fragment_container) {
+                    blueDivider.visibility = vis
+                }
+            }
+        }
+        val tabScroll = findViewById<View>(R.id.holo_tab_scroll)
+        if (tabScroll != null) {
+            tabScroll.visibility = vis
+            val p = tabScroll.parent as? LinearLayout
+            val tIdx = p?.indexOfChild(tabScroll) ?: -1
+            if (p != null && tIdx >= 0 && tIdx + 1 < p.childCount) {
+                val div = p.getChildAt(tIdx + 1)
+                if (div.id != R.id.fragment_container) {
+                    div.visibility = vis
+                }
+            }
+        } else {
+            val rail = findViewById<View>(R.id.holo_tab_bar)?.parent as? View
+            if (rail != null) {
+                rail.visibility = vis
+                val p = rail.parent as? LinearLayout
+                val rIdx = p?.indexOfChild(rail) ?: -1
+                if (p != null && rIdx >= 0 && rIdx + 1 < p.childCount) {
+                    val div = p.getChildAt(rIdx + 1)
+                    if (div.id != R.id.fragment_container) {
+                        div.visibility = vis
+                    }
+                }
+            }
+        }
     }
 }

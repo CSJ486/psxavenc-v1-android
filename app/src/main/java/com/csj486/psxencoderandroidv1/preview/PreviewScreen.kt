@@ -1,6 +1,8 @@
 package com.csj486.psxencoderandroidv1.preview
 
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -17,8 +19,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -47,7 +49,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,8 +61,15 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.csj486.psxencoderandroidv1.MainActivity
 import com.csj486.psxencoderandroidv1.R
 import com.csj486.psxencoderandroidv1.about.PsxAboutTheme
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
 
 @Composable
 fun PreviewScreen(
@@ -108,7 +116,8 @@ fun PreviewScreen(
             onShowDiagnostics = viewModel::setShowDiagnosticsPanel,
             onCompletionShown = viewModel::clearCompletionMessage,
             onRetrySurface = viewModel::retrySurface,
-            onOpenSampleVideo = viewModel::openSampleVideo
+            onOpenSampleVideo = viewModel::openSampleVideo,
+            onSurfaceChangedWithOwner = viewModel::attachSurface
         )
     }
 }
@@ -143,7 +152,8 @@ fun PreviewScreenContent(
     onShowDiagnostics: (Boolean) -> Unit,
     onCompletionShown: () -> Unit,
     onRetrySurface: () -> Unit = {},
-    onOpenSampleVideo: () -> Unit = {}
+    onOpenSampleVideo: () -> Unit = {},
+    onSurfaceChangedWithOwner: ((android.view.Surface?, Any) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -161,45 +171,32 @@ fun PreviewScreenContent(
         }
     }
 
-    DisposableEffect(state.isFullScreen) {
-        val activity = context as? Activity
-        val window = activity?.window
-        if (window != null) {
-            val controller = WindowCompat.getInsetsController(window, window.decorView)
-            if (state.isFullScreen) {
-                controller.systemBarsBehavior =
-                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                controller.hide(WindowInsetsCompat.Type.systemBars())
-            } else {
-                controller.show(WindowInsetsCompat.Type.systemBars())
+    DisposableEffect(state.isFullScreen, context) {
+        val activity = context.findActivity()
+        val mainActivity = activity as? MainActivity
+        if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
+            mainActivity?.setFullScreenChromeHidden(state.isFullScreen)
+            runCatching {
+                val window = activity.window ?: return@runCatching
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                if (state.isFullScreen) {
+                    controller.systemBarsBehavior =
+                        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    controller.hide(WindowInsetsCompat.Type.systemBars())
+                } else {
+                    controller.show(WindowInsetsCompat.Type.systemBars())
+                }
             }
         }
         onDispose {
-            val w = (context as? Activity)?.window
-            if (w != null && state.isFullScreen) {
-                WindowCompat.getInsetsController(w, w.decorView)
-                    .show(WindowInsetsCompat.Type.systemBars())
+            if (state.isFullScreen && activity != null && !activity.isFinishing && !activity.isDestroyed) {
+                mainActivity?.setFullScreenChromeHidden(false)
+                runCatching {
+                    val w = activity.window ?: return@runCatching
+                    WindowCompat.getInsetsController(w, w.decorView)
+                        .show(WindowInsetsCompat.Type.systemBars())
+                }
             }
-        }
-    }
-
-    val latestSurfaceChanged by rememberUpdatedState(onSurfaceChanged)
-    val latestPickSingleFile by rememberUpdatedState(onPickSingleFile)
-    val latestToggleOverlay by rememberUpdatedState(onToggleOverlay)
-    val latestRetrySurface by rememberUpdatedState(onRetrySurface)
-    val latestOpenSampleVideo by rememberUpdatedState(onOpenSampleVideo)
-
-    val movableViewport = remember {
-        androidx.compose.runtime.movableContentOf<PreviewUiState, Modifier> { curState, mod ->
-            PreviewVideoViewport(
-                state = curState,
-                onSurfaceChanged = { latestSurfaceChanged(it) },
-                onOpenFile = { latestPickSingleFile() },
-                onToggleOverlay = { latestToggleOverlay() },
-                onRetrySurface = { latestRetrySurface() },
-                onOpenSampleVideo = { latestOpenSampleVideo() },
-                modifier = mod
-            )
         }
     }
 
@@ -210,14 +207,24 @@ fun PreviewScreenContent(
                 .background(Color.Black)
                 .testTag("preview_fullscreen_container")
         ) {
-            movableViewport(state, Modifier.fillMaxSize())
+            PreviewVideoViewport(
+                state = state,
+                onSurfaceChanged = onSurfaceChanged,
+                onOpenFile = onPickSingleFile,
+                onToggleOverlay = onToggleOverlay,
+                onRetrySurface = onRetrySurface,
+                onOpenSampleVideo = onOpenSampleVideo,
+                modifier = Modifier.fillMaxSize(),
+                fillContainer = true,
+                onSurfaceChangedWithOwner = onSurfaceChangedWithOwner
+            )
             AnimatedVisibility(
                 visible = state.showControlsOverlay,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(12.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 PreviewTransportControls(
                     state = state,
@@ -333,10 +340,23 @@ fun PreviewScreenContent(
                         Column(
                             modifier = Modifier
                                 .weight(1.35f)
-                                .fillMaxHeight(),
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            movableViewport(state, Modifier.weight(1f))
+                            PreviewVideoViewport(
+                                state = state,
+                                onSurfaceChanged = onSurfaceChanged,
+                                onOpenFile = onPickSingleFile,
+                                onToggleOverlay = onToggleOverlay,
+                                onRetrySurface = onRetrySurface,
+                                onOpenSampleVideo = onOpenSampleVideo,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 180.dp, max = 360.dp),
+                                fillContainer = true,
+                                onSurfaceChangedWithOwner = onSurfaceChangedWithOwner
+                            )
                             PreviewTransportControls(
                                 state = state,
                                 onTogglePlayPause = onTogglePlayPause,
@@ -376,7 +396,17 @@ fun PreviewScreenContent(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         StatusStrip(state)
-                        movableViewport(state, Modifier)
+                        PreviewVideoViewport(
+                            state = state,
+                            onSurfaceChanged = onSurfaceChanged,
+                            onOpenFile = onPickSingleFile,
+                            onToggleOverlay = onToggleOverlay,
+                            onRetrySurface = onRetrySurface,
+                            onOpenSampleVideo = onOpenSampleVideo,
+                            modifier = Modifier,
+                            fillContainer = false,
+                            onSurfaceChangedWithOwner = onSurfaceChangedWithOwner
+                        )
                         PreviewTransportControls(
                             state = state,
                             onTogglePlayPause = onTogglePlayPause,

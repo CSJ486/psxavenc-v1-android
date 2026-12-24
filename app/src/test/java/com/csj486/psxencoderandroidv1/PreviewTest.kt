@@ -517,4 +517,68 @@ class PreviewTest {
         assertEquals(1, retryClicks)
         composeRule.onNodeWithTag("preview_diagnostics_card").performScrollTo().assertIsDisplayed()
     }
+
+    @Test
+    fun `PreviewScreenContent toggles fullscreen cleanly without movableContent crash`() {
+        val videoInfo = PreviewMediaInfo(
+            ok = true,
+            fileName = "SAMPLE.AVI",
+            formatName = "AVI",
+            hasVideo = true,
+            hasAudio = true,
+            videoCodec = "rawvideo",
+            audioCodec = "pcm_s16le",
+            width = 320,
+            height = 240,
+            fpsNum = 24,
+            fpsDen = 1,
+            durationMs = 5_000L,
+            isSeekable = true
+        )
+        val fullScreenState = androidx.compose.runtime.mutableStateOf(false)
+        composeRule.setContent {
+            PsxAboutTheme(darkTheme = true, dynamicColor = false) {
+                PreviewScreenContent(
+                    state = PreviewUiState(
+                        nativeLoaded = true,
+                        playbackState = PreviewPlaybackState.PLAYING,
+                        mediaInfo = videoInfo,
+                        isFullScreen = fullScreenState.value
+                    ),
+                    onSurfaceChanged = {},
+                    onPickSingleFile = {},
+                    onPickMultipleFiles = {},
+                    onTogglePlayPause = {},
+                    onStop = {},
+                    onSeekTo = {},
+                    onSkipRelative = {},
+                    onPrevious = {},
+                    onNext = {},
+                    onVolumeChange = {},
+                    onToggleMute = {},
+                    onSetFullScreen = { fullScreenState.value = it },
+                    onToggleOverlay = {},
+                    onShowPlaylist = {},
+                    onPlayPlaylistItem = {},
+                    onMovePlaylistItem = { _, _ -> },
+                    onRemovePlaylistItem = {},
+                    onCycleRepeat = {},
+                    onToggleShuffle = {},
+                    onShowSettings = {},
+                    onSaveSettings = {},
+                    onShowManualConfig = {},
+                    onApplyManualConfig = {},
+                    onShowDiagnostics = {},
+                    onCompletionShown = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("preview_fullscreen_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("preview_fullscreen_container").assertIsDisplayed()
+        composeRule.onNodeWithTag("preview_fullscreen_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("preview_viewport").assertIsDisplayed()
+    }
 }

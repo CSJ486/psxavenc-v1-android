@@ -79,18 +79,24 @@
     </LinearLayout>
 
     <View
+        android:id="@+id/holo_action_bar_divider"
         android:layout_width="match_parent"
         android:layout_height="2dp"
         android:background="@color/holo_blue" />
 
     <!-- Scrollable Holo Flat 7-Tab Bar with Active Underline -->
-    <HorizontalScrollView
-        android:id="@+id/holo_tab_scroll"
+    <FrameLayout
+        android:id="@+id/holo_tab_container"
         android:layout_width="match_parent"
         android:layout_height="48dp"
-        android:fillViewport="true"
-        android:scrollbars="none"
         android:background="@color/holo_tab_bg">
+
+        <HorizontalScrollView
+            android:id="@+id/holo_tab_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:fillViewport="true"
+            android:scrollbars="none">
 
         <LinearLayout
             android:id="@+id/holo_tab_bar"
@@ -299,9 +305,11 @@
                     android:background="@android:color/transparent" />
             </LinearLayout>
         </LinearLayout>
-    </HorizontalScrollView>
+        </HorizontalScrollView>
+    </FrameLayout>
 
     <View
+        android:id="@+id/holo_tab_divider"
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:background="@color/holo_divider" />

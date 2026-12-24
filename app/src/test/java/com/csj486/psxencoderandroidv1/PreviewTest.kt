@@ -581,4 +581,31 @@ class PreviewTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("preview_viewport").assertIsDisplayed()
     }
+
+    @Test
+    fun `MainActivity restores tab bar and all tabs after fullscreen chrome hide and config change`() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+
+        activity.findViewById<LinearLayout>(R.id.tab_preview).performClick()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        activity.setFullScreenChromeHidden(true)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(android.view.View.GONE, activity.findViewById<android.view.View>(R.id.holo_action_bar).visibility)
+        assertEquals(android.view.View.GONE, activity.findViewById<android.view.View>(R.id.holo_tab_container).visibility)
+
+        activity.setFullScreenChromeHidden(false)
+        activity.onConfigurationChanged(android.content.res.Configuration(activity.resources.configuration))
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(android.view.View.VISIBLE, activity.findViewById<android.view.View>(R.id.holo_action_bar).visibility)
+        assertEquals(android.view.View.VISIBLE, activity.findViewById<android.view.View>(R.id.holo_tab_container).visibility)
+        assertEquals(android.view.View.VISIBLE, activity.findViewById<android.view.View>(R.id.holo_tab_scroll).visibility)
+        val tabBar = activity.findViewById<LinearLayout>(R.id.holo_tab_bar)
+        assertEquals(android.view.View.VISIBLE, tabBar.visibility)
+        assertTrue("Expected tab bar measured width > 0", tabBar.measuredWidth > 0)
+        assertTrue("Expected tab bar measured height > 0", tabBar.measuredHeight > 0)
+        assertEquals(android.view.View.VISIBLE, activity.findViewById<android.view.View>(R.id.tab_preview).visibility)
+    }
 }

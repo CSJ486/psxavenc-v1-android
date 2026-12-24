@@ -79,6 +79,7 @@
     </LinearLayout>
 
     <View
+        android:id="@+id/holo_action_bar_divider"
         android:layout_width="match_parent"
         android:layout_height="2dp"
         android:background="@color/holo_blue" />
@@ -91,6 +92,7 @@
         android:orientation="horizontal">
 
         <ScrollView
+            android:id="@+id/holo_tab_rail"
             android:layout_width="136dp"
             android:layout_height="match_parent"
             android:fillViewport="true"
@@ -287,6 +289,7 @@
         </ScrollView>
 
         <View
+            android:id="@+id/holo_tab_divider"
             android:layout_width="1dp"
             android:layout_height="match_parent"
             android:background="@color/holo_divider" />

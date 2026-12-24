@@ -1,8 +1,11 @@
 package com.csj486.psxencoderandroidv1
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
+import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -38,6 +41,7 @@ class MainActivity : FragmentActivity() {
 
     private lateinit var tabViews: List<Triple<LinearLayout, TextView, View>>
     private lateinit var tvNativePill: TextView
+    private var fullScreenChromeHidden = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -135,6 +139,22 @@ class MainActivity : FragmentActivity() {
             setFullScreenChromeHidden(false)
         }
         fm.beginTransaction().replace(R.id.fragment_container, frag, tag).commit()
+        scrollSelectedTabIntoView(index)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (fullScreenChromeHidden && viewModel.selectedTab.value != 3) {
+            setFullScreenChromeHidden(false)
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!fullScreenChromeHidden) {
+            refreshVisibleChromeLayout()
+            scrollSelectedTabIntoView(viewModel.selectedTab.value)
+        }
     }
 
     /**
@@ -142,43 +162,91 @@ class MainActivity : FragmentActivity() {
      * video in the Preview tab can occupy the full window on both phone and w720dp layouts.
      */
     fun setFullScreenChromeHidden(hidden: Boolean) {
+        fullScreenChromeHidden = hidden
         val vis = if (hidden) View.GONE else View.VISIBLE
-        val actionBar = findViewById<View>(R.id.holo_action_bar) ?: return
-        actionBar.visibility = vis
-        val root = actionBar.parent as? LinearLayout
-        if (root != null) {
-            val abIdx = root.indexOfChild(actionBar)
-            if (abIdx >= 0 && abIdx + 1 < root.childCount) {
-                val blueDivider = root.getChildAt(abIdx + 1)
-                if (blueDivider.id != R.id.fragment_container) {
-                    blueDivider.visibility = vis
-                }
+        findViewById<View>(R.id.holo_action_bar)?.visibility = vis
+        findViewById<View>(R.id.holo_action_bar_divider)?.visibility = vis
+        findViewById<View>(R.id.holo_tab_container)?.visibility = vis
+        findViewById<View>(R.id.holo_tab_rail)?.visibility = vis
+        findViewById<View>(R.id.holo_tab_divider)?.visibility = vis
+
+        if (!hidden) {
+            refreshVisibleChromeLayout()
+            scrollSelectedTabIntoView(viewModel.selectedTab.value)
+        }
+    }
+
+    private fun refreshVisibleChromeLayout() {
+        val actionBar = findViewById<View>(R.id.holo_action_bar)
+        val tabContainer = findViewById<View>(R.id.holo_tab_container)
+        val tabScroll = findViewById<HorizontalScrollView>(R.id.holo_tab_scroll)
+        val tabRail = findViewById<View>(R.id.holo_tab_rail)
+        val tabBar = findViewById<ViewGroup>(R.id.holo_tab_bar)
+
+        tabScroll?.visibility = View.VISIBLE
+        if (tabBar != null) {
+            tabBar.visibility = View.VISIBLE
+            tabBar.alpha = 1f
+            tabBar.translationX = 0f
+            tabBar.translationY = 0f
+            for (i in 0 until tabBar.childCount) {
+                val child = tabBar.getChildAt(i)
+                child.visibility = View.VISIBLE
+                child.alpha = 1f
+                child.translationX = 0f
+                child.translationY = 0f
+            }
+            forceLayoutTree(tabBar)
+            tabBar.invalidate()
+        }
+        if (tabScroll != null) {
+            forceLayoutTree(tabScroll)
+            tabScroll.invalidate()
+        }
+        tabContainer?.requestLayout()
+        tabContainer?.invalidate()
+        tabRail?.let {
+            forceLayoutTree(it)
+            it.invalidate()
+        }
+        actionBar?.let {
+            forceLayoutTree(it)
+            it.invalidate()
+        }
+        (actionBar?.parent as? View)?.let { root ->
+            root.requestLayout()
+            root.invalidate()
+        }
+    }
+
+    private fun forceLayoutTree(view: View) {
+        view.forceLayout()
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                forceLayoutTree(view.getChildAt(i))
             }
         }
-        val tabScroll = findViewById<View>(R.id.holo_tab_scroll)
-        if (tabScroll != null) {
-            tabScroll.visibility = vis
-            val p = tabScroll.parent as? LinearLayout
-            val tIdx = p?.indexOfChild(tabScroll) ?: -1
-            if (p != null && tIdx >= 0 && tIdx + 1 < p.childCount) {
-                val div = p.getChildAt(tIdx + 1)
-                if (div.id != R.id.fragment_container) {
-                    div.visibility = vis
-                }
+    }
+
+    private fun scrollSelectedTabIntoView(index: Int) {
+        val tabScroll = findViewById<HorizontalScrollView>(R.id.holo_tab_scroll) ?: return
+        val selectedTab = tabViews.getOrNull(index)?.first ?: return
+        tabScroll.post {
+            if (fullScreenChromeHidden || isFinishing || isDestroyed) return@post
+            val tabBar = findViewById<View>(R.id.holo_tab_bar)
+            if (tabBar != null && (tabBar.width == 0 || tabBar.height == 0)) {
+                forceLayoutTree(tabScroll)
+                tabScroll.requestLayout()
             }
-        } else {
-            val rail = findViewById<View>(R.id.holo_tab_bar)?.parent as? View
-            if (rail != null) {
-                rail.visibility = vis
-                val p = rail.parent as? LinearLayout
-                val rIdx = p?.indexOfChild(rail) ?: -1
-                if (p != null && rIdx >= 0 && rIdx + 1 < p.childCount) {
-                    val div = p.getChildAt(rIdx + 1)
-                    if (div.id != R.id.fragment_container) {
-                        div.visibility = vis
-                    }
-                }
+            val scrollWidth = tabScroll.width
+            if (scrollWidth > 0 && selectedTab.width > 0) {
+                val targetX = (selectedTab.left - (scrollWidth - selectedTab.width) / 2).coerceAtLeast(0)
+                tabScroll.scrollTo(targetX, 0)
+            } else {
+                tabScroll.scrollTo(0, 0)
             }
+            tabBar?.invalidate()
+            tabScroll.invalidate()
         }
     }
 }

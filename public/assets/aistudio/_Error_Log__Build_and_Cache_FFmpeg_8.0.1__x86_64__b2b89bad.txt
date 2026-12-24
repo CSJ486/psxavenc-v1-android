@@ -1,0 +1,1025 @@
+  ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+  ANDROID_HOME: /usr/local/lib/android/sdk
+  ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/30.0.16248370
+Detected SDK:       /usr/local/lib/android/sdk
+Detected NDK:       /usr/local/lib/android/sdk/ndk/30.0.16248370
+Detected CMake:     /usr/local/bin/cmake
+Detected LLVM bin:  /usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin
+Detected make:      /usr/bin/make
+Detected host cc:   /usr/bin/gcc
+Using cached archive: /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/downloads/ffmpeg-8.0.1.tar.xz
+SHA-256 verified (ffmpeg-8.0.1.tar.xz): 05ee0b03119b45c0bdb4df654b96802e909e0a752f72e4fe3794f487229e5a41
+PGP signature verified against key FCF986EA15E6E293A5644F10B4322F04D67658D8.
+Extracting ffmpeg-8.0.1.tar.xz into /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source ...
+=== Building FFmpeg 8.0.1 for x86_64 (API 23, -j4) ===
+install prefix            /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/x86_64
+source path               /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source
+C compiler                /usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android23-clang
+C library                 bionic
+host C compiler           /usr/bin/gcc
+host C library            glibc
+ARCH                      c (generic)
+big-endian                no
+runtime cpu detection     yes
+debug symbols             no
+strip symbols             yes
+optimize for size         no
+optimizations             yes
+static                    yes
+shared                    no
+network support           no
+threading support         pthreads
+safe bitstream reader     yes
+texi2html enabled         no
+perl enabled              yes
+pod2man enabled           yes
+makeinfo enabled          yes
+makeinfo supports HTML    yes
+xmllint enabled           no
+
+External libraries:
+zlib
+
+External libraries providing hardware acceleration:
+
+Libraries:
+avcodec                 avutil                  swscale
+avformat                swresample
+
+Programs:
+
+Enabled decoders:
+aac                     indeo4                  pcm_s32be
+aac_latm                indeo5                  pcm_s32le
+ac3                     mdec                    pcm_u8
+adpcm_ima_qt            mjpeg                   png
+adpcm_ima_wav           mp1                     qtrle
+adpcm_ms                mp1float                ra_144
+adpcm_psx               mp2                     ra_288
+adpcm_swf               mp2float                rawvideo
+adpcm_xa                mp3                     rpza
+alac                    mp3float                svq1
+amrnb                   mpeg1video              svq3
+amrwb                   mpeg2video              theora
+cinepak                 mpeg4                   utvideo
+cook                    msmpeg4v1               vc1
+dca                     msmpeg4v2               vorbis
+dvvideo                 msmpeg4v3               vp3
+eac3                    msrle                   vp6
+ffv1                    msvideo1                vp6f
+flac                    opus                    vp8
+flv                     pcm_alaw                vp9
+gif                     pcm_f32le               wmapro
+h263                    pcm_f64le               wmav1
+h263p                   pcm_mulaw               wmav2
+h264                    pcm_s16be               wmv1
+hevc                    pcm_s16le               wmv2
+huffyuv                 pcm_s24be               wmv3
+indeo3                  pcm_s24le
+
+Enabled encoders:
+aac                     mp2                     pcm_s16le
+alac                    mpeg1video              png
+ffv1                    mpeg2video              rawvideo
+flac                    mpeg4                   vorbis
+h263                    opus
+mjpeg                   pcm_s16be
+
+Enabled hwaccels:
+
+Enabled parsers:
+aac                     h264                    opus
+aac_latm                hevc                    png
+ac3                     mjpeg                   vc1
+dca                     mpeg4video              vorbis
+flac                    mpegaudio               vp8
+h263                    mpegvideo               vp9
+
+Enabled demuxers:
+aac                     flac                    mpegps
+ac3                     flv                     mpegts
+aiff                    gif                     mpegvideo
+amr                     h264                    ogg
+asf                     hevc                    rm
+avi                     ivf                     str
+caf                     m4v                     vag
+dts                     matroska                wav
+dv                      mov                     xa
+eac3                    mp3                     yuv4mpegpipe
+
+Enabled muxers:
+adts                    latm                    mpegts
+aiff                    matroska                ogg
+avi                     mov                     opus
+flac                    mp3                     wav
+ipod                    mp4                     webm
+
+Enabled protocols:
+file                    pipe
+
+Enabled filters:
+
+Enabled bsfs:
+aac_adtstoasc           hevc_mp4toannexb        vp9_superframe
+extract_extradata       null                    vp9_superframe_split
+h264_mp4toannexb        pgs_frame_merge         vvc_mp4toannexb
+
+Enabled indevs:
+
+Enabled outdevs:
+
+License: LGPL version 2.1 or later
+GEN	libavutil/libavutil.version
+GEN	libavcodec/libavcodec.version
+GEN	libavformat/libavformat.version
+GEN	libswscale/libswscale.version
+GEN	libswresample/libswresample.version
+CC	libavformat/aacdec.o
+CC	libavformat/ac3dec.o
+CC	libavformat/adtsenc.o
+CC	libavformat/aiff.o
+CC	libavformat/aiffdec.o
+CC	libavformat/aiffenc.o
+CC	libavformat/allformats.o
+CC	libavformat/amr.o
+CC	libavformat/apetag.o
+CC	libavformat/apv.o
+CC	libavformat/asf.o
+CC	libavformat/asf_tags.o
+CC	libavformat/asfcrypt.o
+CC	libavformat/asfdec_f.o
+CC	libavformat/av1.o
+CC	libavformat/avc.o
+CC	libavformat/avformat.o
+CC	libavformat/avidec.o
+CC	libavformat/avienc.o
+CC	libavformat/avio.o
+CC	libavformat/aviobuf.o
+CC	libavformat/avlanguage.o
+CC	libavformat/caf.o
+CC	libavformat/cafdec.o
+CC	libavformat/cbs.o
+CC	libavformat/cbs_apv.o
+CC	libavformat/cbs_av1.o
+CC	libavformat/demux.o
+CC	libavformat/demux_utils.o
+CC	libavformat/dovi_isom.o
+CC	libavformat/dtsdec.o
+CC	libavformat/dump.o
+CC	libavformat/dv.o
+CC	libavformat/dvdclut.o
+CC	libavformat/evc.o
+CC	libavformat/file.o
+CC	libavformat/flac_picture.o
+CC	libavformat/flacdec.o
+CC	libavformat/flacenc.o
+CC	libavformat/flacenc_header.o
+CC	libavformat/flvdec.o
+CC	libavformat/format.o
+CC	libavformat/gifdec.o
+CC	libavformat/h264dec.o
+CC	libavformat/hevc.o
+CC	libavformat/hevcdec.o
+CC	libavformat/iamf.o
+CC	libavformat/iamf_parse.o
+CC	libavformat/iamf_reader.o
+CC	libavformat/iamf_writer.o
+CC	libavformat/id3v1.o
+CC	libavformat/id3v2.o
+CC	libavformat/id3v2enc.o
+CC	libavformat/img2.o
+CC	libavformat/isom.o
+CC	libavformat/isom_tags.o
+CC	libavformat/ivfdec.o
+CC	libavformat/latmenc.o
+CC	libavformat/m4vdec.o
+CC	libavformat/matroska.o
+CC	libavformat/matroskadec.o
+CC	libavformat/matroskaenc.o
+CC	libavformat/metadata.o
+CC	libavformat/mov.o
+CC	libavformat/mov_chan.o
+CC	libavformat/mov_esds.o
+CC	libavformat/movenc.o
+CC	libavformat/movenc_ttml.o
+CC	libavformat/movenccenc.o
+CC	libavformat/movenchint.o
+CC	libavformat/mp3dec.o
+CC	libavformat/mp3enc.o
+CC	libavformat/mpeg.o
+CC	libavformat/mpegts.o
+CC	libavformat/mpegtsenc.o
+CC	libavformat/mpegvideodec.o
+CC	libavformat/mux.o
+CC	libavformat/mux_utils.o
+CC	libavformat/nal.o
+CC	libavformat/oggdec.o
+CC	libavformat/oggenc.o
+CC	libavformat/oggparsecelt.o
+CC	libavformat/oggparsedirac.o
+CC	libavformat/oggparseflac.o
+CC	libavformat/oggparseogm.o
+CC	libavformat/oggparseopus.o
+CC	libavformat/oggparseskeleton.o
+CC	libavformat/oggparsespeex.o
+CC	libavformat/oggparsetheora.o
+CC	libavformat/oggparsevorbis.o
+CC	libavformat/oggparsevp8.o
+CC	libavformat/options.o
+CC	libavformat/os_support.o
+CC	libavformat/pcm.o
+CC	libavformat/protocols.o
+CC	libavformat/psxstr.o
+CC	libavformat/qtpalette.o
+CC	libavformat/rawdec.o
+CC	libavformat/rawenc.o
+src/libavformat/rawdec.c:106:12: warning: unused function 'raw_data_read_header' [-Wunused-function]
+  106 | static int raw_data_read_header(AVFormatContext *s)
+CC	libavformat/rawutils.o
+      |            ^~~~~~~~~~~~~~~~~~~~
+CC	libavformat/replaygain.o
+1 warning generated.
+CC	libavformat/riff.o
+CC	libavformat/riffdec.o
+CC	libavformat/riffenc.o
+CC	libavformat/rm.o
+CC	libavformat/rmdec.o
+CC	libavformat/rmsipr.o
+CC	libavformat/rtp.o
+CC	libavformat/rtpenc_chain.o
+CC	libavformat/sdp.o
+CC	libavformat/seek.o
+CC	libavformat/url.o
+CC	libavformat/utils.o
+CC	libavformat/vag.o
+CC	libavformat/version.o
+CC	libavformat/vorbiscomment.o
+CC	libavformat/vpcc.o
+CC	libavformat/vvc.o
+CC	libavformat/wavdec.o
+CC	libavformat/wavenc.o
+CC	libavformat/wv.o
+CC	libavformat/xa.o
+CC	libavformat/yuv4mpegdec.o
+GEN	libavformat/libavformat.pc
+GEN	libavcodec/libavcodec.pc
+CC	libswresample/audioconvert.o
+CC	libswresample/dither.o
+CC	libswresample/options.o
+CC	libswresample/rematrix.o
+CC	libswresample/resample.o
+CC	libswresample/resample_dsp.o
+CC	libswresample/swresample.o
+CC	libswresample/swresample_frame.o
+CC	libswresample/version.o
+GEN	libswresample/libswresample.pc
+CC	libswscale/alphablend.o
+CC	libswscale/cms.o
+CC	libswscale/csputils.o
+CC	libswscale/format.o
+CC	libswscale/gamma.o
+CC	libswscale/graph.o
+CC	libswscale/hscale.o
+CC	libswscale/hscale_fast_bilinear.o
+CC	libswscale/input.o
+CC	libswscale/lut3d.o
+CC	libswscale/options.o
+src/libswscale/input.c:1271:1: warning: unused function 'planar_rgb16_s12_to_a' [-Wunused-function]
+ 1271 | shifted_planar_rgb16(12)
+      | ^~~~~~~~~~~~~~~~~~~~~~~~
+src/libswscale/input.c:1234:34: note: expanded from macro 'shifted_planar_rgb16'
+CC	libswscale/output.o
+ 1234 |     static av_always_inline void planar_rgb16_s ## rdpx_shift ## _to_a(uint8_t *_dst, const uint8_t *_src[4],  \
+      |                                  ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+<scratch space>:222:1: note: expanded from here
+  222 | planar_rgb16_s12_to_a
+      | ^~~~~~~~~~~~~~~~~~~~~
+src/libswscale/input.c:1272:1: warning: unused function 'planar_rgb16_s10_to_a' [-Wunused-function]
+ 1272 | shifted_planar_rgb16(10)
+      | ^~~~~~~~~~~~~~~~~~~~~~~~
+src/libswscale/input.c:1234:34: note: expanded from macro 'shifted_planar_rgb16'
+ 1234 |     static av_always_inline void planar_rgb16_s ## rdpx_shift ## _to_a(uint8_t *_dst, const uint8_t *_src[4],  \
+      |                                  ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+<scratch space>:263:1: note: expanded from here
+  263 | planar_rgb16_s10_to_a
+      | ^~~~~~~~~~~~~~~~~~~~~
+CC	libswscale/rgb2rgb.o
+CC	libswscale/slice.o
+CC	libswscale/swscale.o
+CC	libswscale/swscale_unscaled.o
+CC	libswscale/utils.o
+CC	libswscale/version.o
+CC	libswscale/vscale.o
+CC	libswscale/yuv2rgb.o
+2 warnings generated.
+GEN	libswscale/libswscale.pc
+CC	libavutil/half2float.o
+GEN	libavutil/libavutil.pc
+AR	libavformat/libavformat.a
+CC	libavcodec/aac/aacdec.o
+CC	libavcodec/aac/aacdec_ac.o
+CC	libavcodec/aac/aacdec_float.o
+CC	libavcodec/aac/aacdec_lpd.o
+CC	libavcodec/aac/aacdec_tab.o
+CC	libavcodec/aac/aacdec_usac.o
+CC	libavcodec/aac_ac3_parser.o
+CC	libavcodec/aac_parser.o
+CC	libavcodec/aaccoder.o
+CC	libavcodec/aacenc.o
+CC	libavcodec/aacenc_is.o
+CC	libavcodec/aacenc_tns.o
+CC	libavcodec/aacenctab.o
+CC	libavcodec/aacps_common.o
+CC	libavcodec/aacps_float.o
+CC	libavcodec/aacpsdsp_float.o
+CC	libavcodec/aacpsy.o
+CC	libavcodec/aacsbr.o
+CC	libavcodec/aactab.o
+CC	libavcodec/aandcttab.o
+CC	libavcodec/ac3.o
+CC	libavcodec/ac3_channel_layout_tab.o
+CC	libavcodec/ac3_parser.o
+CC	libavcodec/ac3dec_data.o
+CC	libavcodec/ac3dec_float.o
+CC	libavcodec/ac3dsp.o
+CC	libavcodec/ac3tab.o
+CC	libavcodec/acelp_filters.o
+CC	libavcodec/acelp_pitch_delay.o
+CC	libavcodec/acelp_vectors.o
+CC	libavcodec/adpcm.o
+CC	libavcodec/adpcm_data.o
+CC	libavcodec/adts_header.o
+src/libavcodec/adpcm.c:369:23: warning: unused function 'adpcm_agm_expand_nibble' [-Wunused-function]
+  369 | static inline int16_t adpcm_agm_expand_nibble(ADPCMChannelStatus *c, int8_t nibble)
+      |                       ^~~~~~~~~~~~~~~~~~~~~~~
+src/libavcodec/adpcm.c:439:23: warning: unused function 'adpcm_ima_alp_expand_nibble' [-Wunused-function]
+  439 | static inline int16_t adpcm_ima_alp_expand_nibble(ADPCMChannelStatus *c, int8_t nibble, int shift)
+      |                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+src/libavcodec/adpcm.c:462:23: warning: unused function 'adpcm_ima_mtf_expand_nibble' [-Wunused-function]
+  462 | static inline int16_t adpcm_ima_mtf_expand_nibble(ADPCMChannelStatus *c, int nibble)
+      |                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+src/libavcodec/adpcm.c:478:23: warning: unused function 'adpcm_ima_cunning_expand_nibble' [-Wunused-function]
+  478 | static inline int16_t adpcm_ima_cunning_expand_nibble(ADPCMChannelStatus *c, int8_t nibble)
+      |                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+src/libavcodec/adpcm.c:566:23: warning: unused function 'adpcm_ima_oki_expand_nibble' [-Wunused-function]
+  566 | static inline int16_t adpcm_ima_oki_expand_nibble(ADPCMChannelStatus *c, int nibble)
+      |                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+src/libavcodec/adpcm.c:587:23: warning: unused function 'adpcm_ct_expand_nibble' [-Wunused-function]
+  587 | static inline int16_t adpcm_ct_expand_nibble(ADPCMChannelStatus *c, int8_t nibble)
+      |                       ^~~~~~~~~~~~~~~~~~~~~~
+src/libavcodec/adpcm.c:608:23: warning: unused function 'adpcm_sbpro_expand_nibble' [-Wunused-function]
+  608 | static inline int16_t adpcm_sbpro_expand_nibble(ADPCMChannelStatus *c, int8_t nibble, int size, int shift)
+      |                       ^~~~~~~~~~~~~~~~~~~~~~~~~
+src/libavcodec/adpcm.c:628:23: warning: unused function 'adpcm_yamaha_expand_nibble' [-Wunused-function]
+  628 | static inline int16_t adpcm_yamaha_expand_nibble(ADPCMChannelStatus *c, uint8_t nibble)
+      |                       ^~~~~~~~~~~~~~~~~~~~~~~~~~
+src/libavcodec/adpcm.c:642:23: warning: unused function 'adpcm_mtaf_expand_nibble' [-Wunused-function]
+CC	libavcodec/adts_parser.o
+  642 | static inline int16_t adpcm_mtaf_expand_nibble(ADPCMChannelStatus *c, uint8_t nibble)
+      |                       ^~~~~~~~~~~~~~~~~~~~~~~~
+src/libavcodec/adpcm.c:651:23: warning: unused function 'adpcm_zork_expand_nibble' [-Wunused-function]
+  651 | static inline int16_t adpcm_zork_expand_nibble(ADPCMChannelStatus *c, uint8_t nibble)
+      |                       ^~~~~~~~~~~~~~~~~~~~~~~~
+src/libavcodec/adpcm.c:849:12: warning: unused function 'adpcm_sanyo_expand3' [-Wunused-function]
+  849 | static int adpcm_sanyo_expand3(ADPCMChannelStatus *c, int bits)
+      |            ^~~~~~~~~~~~~~~~~~~
+src/libavcodec/adpcm.c:892:12: warning: unused function 'adpcm_sanyo_expand4' [-Wunused-function]
+  892 | static int adpcm_sanyo_expand4(ADPCMChannelStatus *c, int bits)
+CC	libavcodec/alac.o
+      |            ^~~~~~~~~~~~~~~~~~~
+src/libavcodec/adpcm.c:951:12: warning: unused function 'adpcm_sanyo_expand5' [-Wunused-function]
+  951 | static int adpcm_sanyo_expand5(ADPCMChannelStatus *c, int bits)
+      |            ^~~~~~~~~~~~~~~~~~~
+CC	libavcodec/alac_data.o
+CC	libavcodec/alacdsp.o
+CC	libavcodec/alacenc.o
+13 warnings generated.
+CC	libavcodec/allcodecs.o
+CC	libavcodec/amrnbdec.o
+CC	libavcodec/amrwbdec.o
+CC	libavcodec/aom_film_grain.o
+CC	libavcodec/atsc_a53.o
+CC	libavcodec/audio_frame_queue.o
+CC	libavcodec/audiodsp.o
+CC	libavcodec/av1_parse.o
+CC	libavcodec/avcodec.o
+CC	libavcodec/avdct.o
+CC	libavcodec/bitstream.o
+CC	libavcodec/bitstream_filters.o
+CC	libavcodec/blockdsp.o
+CC	libavcodec/bsf.o
+CC	libavcodec/bsf/aac_adtstoasc.o
+CC	libavcodec/bsf/extract_extradata.o
+CC	libavcodec/bsf/h264_mp4toannexb.o
+CC	libavcodec/bsf/hevc_mp4toannexb.o
+CC	libavcodec/bsf/null.o
+CC	libavcodec/bsf/pgs_frame_merge.o
+CC	libavcodec/bsf/vp9_superframe.o
+CC	libavcodec/bsf/vp9_superframe_split.o
+CC	libavcodec/bsf/vvc_mp4toannexb.o
+CC	libavcodec/bswapdsp.o
+CC	libavcodec/cabac.o
+CC	libavcodec/cbrt_data.o
+CC	libavcodec/cbs.o
+CC	libavcodec/cbs_bsf.o
+CC	libavcodec/cbs_vp9.o
+CC	libavcodec/celp_filters.o
+CC	libavcodec/celp_math.o
+CC	libavcodec/cinepak.o
+CC	libavcodec/codec_desc.o
+CC	libavcodec/codec_par.o
+CC	libavcodec/cook.o
+CC	libavcodec/d3d11va.o
+CC	libavcodec/dca.o
+CC	libavcodec/dca_core.o
+CC	libavcodec/dca_exss.o
+CC	libavcodec/dca_lbr.o
+CC	libavcodec/dca_parser.o
+CC	libavcodec/dca_sample_rate_tab.o
+CC	libavcodec/dca_xll.o
+CC	libavcodec/dcadata.o
+CC	libavcodec/dcadct.o
+CC	libavcodec/dcadec.o
+CC	libavcodec/dcadsp.o
+CC	libavcodec/dcahuff.o
+CC	libavcodec/dct32_fixed.o
+CC	libavcodec/dct32_float.o
+CC	libavcodec/decode.o
+CC	libavcodec/dirac.o
+CC	libavcodec/dovi_rpu.o
+CC	libavcodec/dovi_rpudec.o
+CC	libavcodec/dv.o
+CC	libavcodec/dv_profile.o
+CC	libavcodec/dvdata.o
+CC	libavcodec/dvdec.o
+CC	libavcodec/dynamic_hdr_vivid.o
+CC	libavcodec/eac3_data.o
+CC	libavcodec/encode.o
+CC	libavcodec/error_resilience.o
+CC	libavcodec/exif.o
+CC	libavcodec/faandct.o
+CC	libavcodec/faanidct.o
+CC	libavcodec/fdctdsp.o
+CC	libavcodec/ffv1.o
+CC	libavcodec/ffv1_parse.o
+CC	libavcodec/ffv1dec.o
+CC	libavcodec/ffv1enc.o
+CC	libavcodec/flac.o
+CC	libavcodec/flac_parser.o
+CC	libavcodec/flacdata.o
+CC	libavcodec/flacdec.o
+CC	libavcodec/flacdsp.o
+CC	libavcodec/flacenc.o
+CC	libavcodec/flacencdsp.o
+CC	libavcodec/flvdec.o
+CC	libavcodec/fmtconvert.o
+CC	libavcodec/frame_thread_encoder.o
+CC	libavcodec/get_buffer.o
+CC	libavcodec/gifdec.o
+CC	libavcodec/golomb.o
+CC	libavcodec/h263.o
+CC	libavcodec/h263_parser.o
+CC	libavcodec/h263data.o
+CC	libavcodec/h263dec.o
+CC	libavcodec/h263dsp.o
+CC	libavcodec/h2645_parse.o
+CC	libavcodec/h2645_sei.o
+CC	libavcodec/h2645_vui.o
+CC	libavcodec/h2645data.o
+CC	libavcodec/h264_cabac.o
+CC	libavcodec/h264_cavlc.o
+CC	libavcodec/h264_direct.o
+CC	libavcodec/h264_loopfilter.o
+CC	libavcodec/h264_mb.o
+CC	libavcodec/h264_parse.o
+CC	libavcodec/h264_parser.o
+CC	libavcodec/h264_picture.o
+CC	libavcodec/h264_ps.o
+CC	libavcodec/h264_refs.o
+CC	libavcodec/h264_sei.o
+CC	libavcodec/h264_slice.o
+CC	libavcodec/h264chroma.o
+CC	libavcodec/h264data.o
+CC	libavcodec/h264dec.o
+CC	libavcodec/h264dsp.o
+CC	libavcodec/h264idct.o
+CC	libavcodec/h264pred.o
+CC	libavcodec/h264qpel.o
+CC	libavcodec/h274.o
+CC	libavcodec/hevc/cabac.o
+CC	libavcodec/hevc/data.o
+CC	libavcodec/hevc/dsp.o
+CC	libavcodec/hevc/filter.o
+CC	libavcodec/hevc/hevcdec.o
+CC	libavcodec/hevc/mvs.o
+CC	libavcodec/hevc/parse.o
+CC	libavcodec/hevc/parser.o
+CC	libavcodec/hevc/pred.o
+CC	libavcodec/hevc/ps.o
+CC	libavcodec/hevc/refs.o
+CC	libavcodec/hevc/sei.o
+CC	libavcodec/hpeldsp.o
+CC	libavcodec/huffman.o
+CC	libavcodec/huffyuv.o
+CC	libavcodec/huffyuvdec.o
+CC	libavcodec/huffyuvdsp.o
+CC	libavcodec/idctdsp.o
+CC	libavcodec/imgconvert.o
+CC	libavcodec/indeo3.o
+CC	libavcodec/indeo4.o
+CC	libavcodec/indeo5.o
+CC	libavcodec/intrax8.o
+CC	libavcodec/intrax8dsp.o
+CC	libavcodec/ituh263dec.o
+CC	libavcodec/ituh263enc.o
+CC	libavcodec/ivi.o
+CC	libavcodec/ivi_dsp.o
+CC	libavcodec/jfdctfst.o
+CC	libavcodec/jfdctint.o
+CC	libavcodec/jni.o
+CC	libavcodec/jpegquanttables.o
+CC	libavcodec/jpegtables.o
+CC	libavcodec/jrevdct.o
+CC	libavcodec/kbdwin.o
+CC	libavcodec/latm_parser.o
+CC	libavcodec/lcevcdec.o
+CC	libavcodec/lossless_videodsp.o
+CC	libavcodec/lossless_videoencdsp.o
+CC	libavcodec/lpc.o
+CC	libavcodec/lsp.o
+CC	libavcodec/lzw.o
+CC	libavcodec/mathtables.o
+CC	libavcodec/mdec.o
+CC	libavcodec/me_cmp.o
+CC	libavcodec/mediacodec.o
+CC	libavcodec/mjpeg_parser.o
+CC	libavcodec/mjpegdec.o
+CC	libavcodec/mjpegdec_common.o
+CC	libavcodec/mjpegenc.o
+CC	libavcodec/mjpegenc_common.o
+CC	libavcodec/mjpegenc_huffman.o
+CC	libavcodec/motion_est.o
+CC	libavcodec/mpeg12.o
+CC	libavcodec/mpeg12data.o
+CC	libavcodec/mpeg12dec.o
+CC	libavcodec/mpeg12enc.o
+CC	libavcodec/mpeg12framerate.o
+CC	libavcodec/mpeg4audio.o
+CC	libavcodec/mpeg4audio_sample_rates.o
+CC	libavcodec/mpeg4video.o
+CC	libavcodec/mpeg4video_parser.o
+CC	libavcodec/mpeg4videodec.o
+CC	libavcodec/mpeg4videodsp.o
+CC	libavcodec/mpeg4videoenc.o
+CC	libavcodec/mpeg_er.o
+CC	libavcodec/mpegaudio.o
+CC	libavcodec/mpegaudio_parser.o
+CC	libavcodec/mpegaudiodata.o
+CC	libavcodec/mpegaudiodec_common.o
+CC	libavcodec/mpegaudiodec_fixed.o
+CC	libavcodec/mpegaudiodec_float.o
+CC	libavcodec/mpegaudiodecheader.o
+CC	libavcodec/mpegaudiodsp.o
+CC	libavcodec/mpegaudiodsp_data.o
+CC	libavcodec/mpegaudiodsp_fixed.o
+CC	libavcodec/mpegaudiodsp_float.o
+CC	libavcodec/mpegaudioenc.o
+CC	libavcodec/mpegaudiotabs.o
+CC	libavcodec/mpegpicture.o
+CC	libavcodec/mpegutils.o
+CC	libavcodec/mpegvideo.o
+CC	libavcodec/mpegvideo_dec.o
+CC	libavcodec/mpegvideo_enc.o
+CC	libavcodec/mpegvideo_motion.o
+CC	libavcodec/mpegvideo_parser.o
+CC	libavcodec/mpegvideo_unquantize.o
+CC	libavcodec/mpegvideodata.o
+CC	libavcodec/mpegvideoencdsp.o
+CC	libavcodec/msmpeg4.o
+CC	libavcodec/msmpeg4_vc1_data.o
+CC	libavcodec/msmpeg4data.o
+CC	libavcodec/msmpeg4dec.o
+CC	libavcodec/msrle.o
+CC	libavcodec/msrledec.o
+CC	libavcodec/msvideo1.o
+CC	libavcodec/options.o
+CC	libavcodec/opus/celt.o
+CC	libavcodec/opus/dec.o
+CC	libavcodec/opus/dec_celt.o
+CC	libavcodec/opus/dsp.o
+CC	libavcodec/opus/enc.o
+CC	libavcodec/opus/enc_psy.o
+CC	libavcodec/opus/parse.o
+CC	libavcodec/opus/parser.o
+CC	libavcodec/opus/pvq.o
+CC	libavcodec/opus/rc.o
+CC	libavcodec/opus/silk.o
+CC	libavcodec/opus/tab.o
+CC	libavcodec/packet.o
+CC	libavcodec/parser.o
+CC	libavcodec/parsers.o
+CC	libavcodec/pcm.o
+CC	libavcodec/pixblockdsp.o
+CC	libavcodec/png.o
+CC	libavcodec/png_parser.o
+CC	libavcodec/pngdec.o
+CC	libavcodec/pngdsp.o
+CC	libavcodec/pngenc.o
+CC	libavcodec/profiles.o
+CC	libavcodec/psymodel.o
+CC	libavcodec/pthread.o
+CC	libavcodec/pthread_frame.o
+CC	libavcodec/pthread_slice.o
+CC	libavcodec/qpeldsp.o
+CC	libavcodec/qsv_api.o
+CC	libavcodec/qtrle.o
+CC	libavcodec/ra144.o
+CC	libavcodec/ra144dec.o
+CC	libavcodec/ra288.o
+CC	libavcodec/rangecoder.o
+CC	libavcodec/ratecontrol.o
+CC	libavcodec/raw.o
+CC	libavcodec/rawdec.o
+CC	libavcodec/rawenc.o
+CC	libavcodec/rl.o
+CC	libavcodec/rpza.o
+CC	libavcodec/sbrdsp.o
+CC	libavcodec/simple_idct.o
+CC	libavcodec/sinewin.o
+CC	libavcodec/startcode.o
+CC	libavcodec/svq1.o
+CC	libavcodec/svq1dec.o
+CC	libavcodec/svq3.o
+CC	libavcodec/synth_filter.o
+CC	libavcodec/threadprogress.o
+CC	libavcodec/tiff_common.o
+CC	libavcodec/to_upper4.o
+CC	libavcodec/tpeldsp.o
+CC	libavcodec/utils.o
+CC	libavcodec/utvideodec.o
+CC	libavcodec/utvideodsp.o
+CC	libavcodec/vc1.o
+CC	libavcodec/vc1_block.o
+CC	libavcodec/vc1_loopfilter.o
+CC	libavcodec/vc1_mc.o
+CC	libavcodec/vc1_parser.o
+CC	libavcodec/vc1_pred.o
+CC	libavcodec/vc1data.o
+CC	libavcodec/vc1dec.o
+CC	libavcodec/vc1dsp.o
+CC	libavcodec/version.o
+CC	libavcodec/videodsp.o
+CC	libavcodec/vlc.o
+CC	libavcodec/vorbis.o
+CC	libavcodec/vorbis_data.o
+CC	libavcodec/vorbis_parser.o
+CC	libavcodec/vorbisdec.o
+CC	libavcodec/vorbisdsp.o
+CC	libavcodec/vorbisenc.o
+CC	libavcodec/vp3.o
+CC	libavcodec/vp3dsp.o
+CC	libavcodec/vp56.o
+CC	libavcodec/vp56data.o
+CC	libavcodec/vp56dsp.o
+CC	libavcodec/vp6.o
+CC	libavcodec/vp6dsp.o
+CC	libavcodec/vp8.o
+CC	libavcodec/vp8_parser.o
+CC	libavcodec/vp8data.o
+CC	libavcodec/vp8dsp.o
+CC	libavcodec/vp9.o
+src/libavcodec/vp8dsp.c:299:30: warning: unused function 'vp7_filter_common' [-Wunused-function]
+  299 | static av_always_inline void vp7_filter_common(uint8_t *p, ptrdiff_t stride,
+      |                              ^~~~~~~~~~~~~~~~~
+src/libavcodec/vp8dsp.c:341:1: warning: unused function 'vp7_normal_limit' [-Wunused-function]
+  341 | NORMAL_LIMIT(7)
+      | ^~~~~~~~~~~~~~~
+src/libavcodec/vp8dsp.c:330:29: note: expanded from macro 'NORMAL_LIMIT'
+  330 | static av_always_inline int vp ## vpn ## _normal_limit(uint8_t *p,            \
+      |                             ^~~~~~~~~~~~~~~~~~~~~~~~~~
+<scratch space>:136:1: note: expanded from here
+  136 | vp7_normal_limit
+      | ^~~~~~~~~~~~~~~~
+CC	libavcodec/vp9_parser.o
+CC	libavcodec/vp9block.o
+2 warnings generated.
+CC	libavcodec/vp9data.o
+CC	libavcodec/vp9dsp.o
+CC	libavcodec/vp9dsp_10bpp.o
+CC	libavcodec/vp9dsp_12bpp.o
+CC	libavcodec/vp9dsp_8bpp.o
+CC	libavcodec/vp9lpf.o
+CC	libavcodec/vp9mvs.o
+CC	libavcodec/vp9prob.o
+CC	libavcodec/vp9recon.o
+CC	libavcodec/vpx_rac.o
+CC	libavcodec/wma.o
+CC	libavcodec/wma_common.o
+CC	libavcodec/wma_freqs.o
+CC	libavcodec/wmadec.o
+CC	libavcodec/wmaprodec.o
+CC	libavcodec/wmv2.o
+CC	libavcodec/wmv2data.o
+CC	libavcodec/wmv2dec.o
+CC	libavcodec/wmv2dsp.o
+CC	libavcodec/xiph.o
+CC	libavcodec/xvididct.o
+CC	libavcodec/zlib_wrapper.o
+AR	libswresample/libswresample.a
+CC	libavutil/../compat/strtod.o
+AR	libswscale/libswscale.a
+CC	libavutil/adler32.o
+CC	libavutil/aes.o
+CC	libavutil/aes_ctr.o
+CC	libavutil/ambient_viewing_environment.o
+CC	libavutil/audio_fifo.o
+CC	libavutil/avsscanf.o
+CC	libavutil/avstring.o
+CC	libavutil/base64.o
+CC	libavutil/blowfish.o
+CC	libavutil/bprint.o
+CC	libavutil/buffer.o
+CC	libavutil/camellia.o
+CC	libavutil/cast5.o
+CC	libavutil/channel_layout.o
+CC	libavutil/container_fifo.o
+CC	libavutil/cpu.o
+CC	libavutil/crc.o
+CC	libavutil/csp.o
+CC	libavutil/des.o
+CC	libavutil/detection_bbox.o
+CC	libavutil/dict.o
+CC	libavutil/display.o
+CC	libavutil/dovi_meta.o
+CC	libavutil/downmix_info.o
+CC	libavutil/encryption_info.o
+CC	libavutil/error.o
+CC	libavutil/eval.o
+CC	libavutil/executor.o
+CC	libavutil/fifo.o
+CC	libavutil/file.o
+CC	libavutil/file_open.o
+CC	libavutil/film_grain_params.o
+CC	libavutil/fixed_dsp.o
+CC	libavutil/float_dsp.o
+CC	libavutil/float_scalarproduct.o
+CC	libavutil/frame.o
+CC	libavutil/hash.o
+CC	libavutil/hdr_dynamic_metadata.o
+CC	libavutil/hdr_dynamic_vivid_metadata.o
+CC	libavutil/hmac.o
+CC	libavutil/hwcontext.o
+CC	libavutil/hwcontext_stub.o
+CC	libavutil/iamf.o
+CC	libavutil/imgutils.o
+CC	libavutil/integer.o
+CC	libavutil/intmath.o
+CC	libavutil/lfg.o
+CC	libavutil/lls.o
+CC	libavutil/log.o
+CC	libavutil/log2_tab.o
+CC	libavutil/lzo.o
+CC	libavutil/mastering_display_metadata.o
+CC	libavutil/mathematics.o
+CC	libavutil/md5.o
+CC	libavutil/mem.o
+CC	libavutil/murmur3.o
+CC	libavutil/opt.o
+CC	libavutil/parseutils.o
+CC	libavutil/pixdesc.o
+CC	libavutil/pixelutils.o
+CC	libavutil/random_seed.o
+CC	libavutil/rational.o
+CC	libavutil/rc4.o
+CC	libavutil/refstruct.o
+CC	libavutil/reverse.o
+CC	libavutil/ripemd.o
+CC	libavutil/samplefmt.o
+CC	libavutil/sha.o
+CC	libavutil/sha512.o
+CC	libavutil/side_data.o
+CC	libavutil/slicethread.o
+CC	libavutil/spherical.o
+CC	libavutil/stereo3d.o
+CC	libavutil/tdrdi.o
+CC	libavutil/tea.o
+CC	libavutil/threadmessage.o
+CC	libavutil/time.o
+CC	libavutil/timecode.o
+CC	libavutil/timecode_internal.o
+CC	libavutil/timestamp.o
+CC	libavutil/tree.o
+CC	libavutil/twofish.o
+CC	libavutil/tx.o
+CC	libavutil/tx_double.o
+CC	libavutil/tx_float.o
+CC	libavutil/tx_int32.o
+CC	libavutil/utils.o
+CC	libavutil/uuid.o
+CC	libavutil/version.o
+CC	libavutil/video_enc_params.o
+CC	libavutil/video_hint.o
+CC	libavutil/xga_font_data.o
+CC	libavutil/xtea.o
+AR	libavcodec/libavcodec.a
+AR	libavutil/libavutil.a
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/avio_http_serve_files.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/avio_list_dir.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/avio_read_callback.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/decode_audio.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/decode_filter_audio.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/decode_filter_video.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/decode_video.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/demux_decode.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/encode_audio.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/encode_video.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/extract_mvs.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/filter_audio.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/hw_decode.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/mux.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/qsv_decode.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/qsv_transcode.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/remux.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/resample_audio.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/scale_video.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/show_metadata.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/transcode.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/transcode_aac.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/vaapi_encode.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/vaapi_transcode.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/README
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/Makefile
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/avio_http_serve_files.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/avio_list_dir.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/avio_read_callback.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/decode_audio.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/decode_filter_audio.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/decode_filter_video.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/decode_video.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/demux_decode.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/encode_audio.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/encode_video.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/extract_mvs.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/filter_audio.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/hw_decode.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/mux.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/qsv_decode.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/qsv_transcode.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/remux.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/resample_audio.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/scale_video.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/show_metadata.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/transcode.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/transcode_aac.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/vaapi_encode.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/vaapi_transcode.c
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/README
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/doc/examples/Makefile
+INSTALL	libavformat/libavformat.a
+INSTALL	libavcodec/libavcodec.a
+INSTALL	libswresample/libswresample.a
+INSTALL	libswscale/libswscale.a
+INSTALL	libavutil/libavutil.a
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavformat/avformat.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavformat/avio.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavformat/version.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavformat/version_major.h
+INSTALL	libavformat/libavformat.pc
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavcodec/ac3_parser.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavcodec/adts_parser.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavcodec/avcodec.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavcodec/avdct.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavcodec/bsf.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavcodec/codec.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavcodec/codec_desc.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavcodec/codec_id.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavcodec/codec_par.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavcodec/d3d11va.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavcodec/defs.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavcodec/dirac.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavcodec/dv_profile.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavcodec/dxva2.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavcodec/jni.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavcodec/mediacodec.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavcodec/packet.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavcodec/qsv.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavcodec/smpte_436m.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavcodec/vdpau.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavcodec/version.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavcodec/version_major.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavcodec/videotoolbox.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavcodec/vorbis_parser.h
+INSTALL	libavcodec/libavcodec.pc
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libswresample/swresample.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libswresample/version.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libswresample/version_major.h
+INSTALL	libswresample/libswresample.pc
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libswscale/swscale.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libswscale/version.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libswscale/version_major.h
+INSTALL	libswscale/libswscale.pc
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/adler32.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/aes.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/aes_ctr.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/ambient_viewing_environment.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/attributes.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/audio_fifo.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/avassert.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/avstring.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/avutil.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/base64.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/blowfish.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/bprint.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/bswap.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/buffer.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/cast5.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/camellia.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/channel_layout.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/common.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/container_fifo.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/cpu.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/crc.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/csp.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/des.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/detection_bbox.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/dict.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/display.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/dovi_meta.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/downmix_info.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/encryption_info.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/error.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/eval.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/executor.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/fifo.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/file.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/film_grain_params.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/frame.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/hash.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/hdr_dynamic_metadata.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/hdr_dynamic_vivid_metadata.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/hmac.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/hwcontext.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/hwcontext_cuda.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/hwcontext_d3d11va.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/hwcontext_d3d12va.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/hwcontext_drm.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/hwcontext_dxva2.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/hwcontext_amf.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/hwcontext_qsv.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/hwcontext_mediacodec.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/hwcontext_opencl.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/hwcontext_oh.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/hwcontext_vaapi.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/hwcontext_videotoolbox.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/hwcontext_vdpau.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/hwcontext_vulkan.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/iamf.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/imgutils.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/intfloat.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/intreadwrite.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/lfg.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/log.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/lzo.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/macros.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/mathematics.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/mastering_display_metadata.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/md5.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/mem.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/motion_vector.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/murmur3.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/opt.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/parseutils.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/pixdesc.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/pixelutils.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/pixfmt.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/random_seed.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/rc4.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/rational.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/refstruct.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/replaygain.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/ripemd.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/samplefmt.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/sha.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/sha512.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/spherical.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/stereo3d.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/tdrdi.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/threadmessage.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/time.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/timecode.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/timestamp.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/tree.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/twofish.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/uuid.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/version.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/video_enc_params.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/xtea.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/tea.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/tx.h
+INSTALL	home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/source/libavutil/video_hint.h
+INSTALL	libavutil/avconfig.h
+INSTALL	libavutil/ffversion.h
+INSTALL	libavutil/libavutil.pc
+./scripts/build-ffmpeg-android.sh: line 427: printf: write error: Broken pipe
+ERROR: Missing required decoder symbol 'ff_mdec_decoder' in /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/x86_64/lib/libavcodec.a
+ERROR: Process completed with exit code 1.

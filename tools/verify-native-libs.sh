@@ -178,17 +178,17 @@ for abi in "${ABIS[@]}"; do
     exp_cls="$(expected_class "${abi}")"
     exp_mach="$(expected_machine "${abi}")"
 
-    if ! printf '%s\n' "${header}" | grep -qE "Class:[[:space:]]+${exp_cls}$"; then
+    if ! printf '%s\n' "${header}" | grep -E "Class:[[:space:]]+${exp_cls}$" >/dev/null; then
         echo "ERROR: [${abi}] ELF class mismatch (expected ${exp_cls})" >&2
         printf '%s\n' "${header}" >&2
         exit 1
     fi
-    if ! printf '%s\n' "${header}" | grep -qE "Type:[[:space:]]+DYN "; then
+    if ! printf '%s\n' "${header}" | grep -E "Type:[[:space:]]+DYN " >/dev/null; then
         echo "ERROR: [${abi}] Expected ELF shared object (DYN)" >&2
         printf '%s\n' "${header}" >&2
         exit 1
     fi
-    if ! printf '%s\n' "${header}" | grep -qF "Machine:" || ! printf '%s\n' "${header}" | grep -E "Machine:[[:space:]]+${exp_mach}$" >/dev/null; then
+    if ! printf '%s\n' "${header}" | grep -F "Machine:" >/dev/null || ! printf '%s\n' "${header}" | grep -E "Machine:[[:space:]]+${exp_mach}$" >/dev/null; then
         echo "ERROR: [${abi}] ELF machine mismatch (expected ${exp_mach})" >&2
         printf '%s\n' "${header}" >&2
         exit 1
@@ -219,7 +219,7 @@ for abi in "${ABIS[@]}"; do
     done < <(printf '%s\n' "${dyn_sec}" | sed -n 's/.*Shared library: \[\(.*\)\].*/\1/p')
 
     # Exported JNI_OnLoad
-    if ! "${LLVM_NM}" -D --defined-only "${so}" | grep -qE '[[:space:]][TW][[:space:]]+JNI_OnLoad$'; then
+    if ! "${LLVM_NM}" -D --defined-only "${so}" | grep -E '[[:space:]][TW][[:space:]]+JNI_OnLoad$' >/dev/null; then
         echo "ERROR: [${abi}] Missing exported JNI_OnLoad symbol in ${so}" >&2
         exit 1
     fi
@@ -235,7 +235,7 @@ for abi in "${ABIS[@]}"; do
     # Verify RegisterNatives strings exist in stripped binary
     strs="$("${LLVM_STRINGS}" "${so}")"
     for req_s in "${REQUIRED_JNI_STRINGS[@]}"; do
-        if ! printf '%s\n' "${strs}" | grep -Fxq "${req_s}"; then
+        if ! printf '%s\n' "${strs}" | grep -Fx "${req_s}" >/dev/null; then
             echo "ERROR: [${abi}] Missing JNI registration string '${req_s}' in ${so}" >&2
             exit 1
         fi
@@ -255,7 +255,7 @@ for abi in "${ABIS[@]}"; do
         fi
         usyms="$("${LLVM_NM}" --defined-only "${uso}")"
         for sym in "${REQUIRED_INTERNAL_SYMBOLS[@]}"; do
-            if ! printf '%s\n' "${usyms}" | grep -qE "[[:space:]]${sym}$"; then
+            if ! printf '%s\n' "${usyms}" | grep -E "[[:space:]]${sym}$" >/dev/null; then
                 echo "ERROR: [${abi}] Missing linked implementation symbol '${sym}' in unstripped ${uso}" >&2
                 exit 1
             fi
@@ -265,7 +265,7 @@ for abi in "${ABIS[@]}"; do
 
     # Inspect with llvm-objdump -p (verifies valid dynamic program headers)
     objdump_out="$("${LLVM_OBJDUMP}" -p "${so}")"
-    if ! printf '%s\n' "${objdump_out}" | grep -q "Dynamic Section"; then
+    if ! printf '%s\n' "${objdump_out}" | grep -F "Dynamic Section" >/dev/null; then
         echo "ERROR: [${abi}] llvm-objdump -p failed to inspect Dynamic Section in ${so}" >&2
         exit 1
     fi

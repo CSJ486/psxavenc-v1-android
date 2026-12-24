@@ -424,13 +424,13 @@ validate_abi_outputs() {
         avc_syms="$("${nm_bin}" --defined-only "${prefix}/lib/libavcodec.a" 2>/dev/null || true)"
         avf_syms="$("${nm_bin}" --defined-only "${prefix}/lib/libavformat.a" 2>/dev/null || true)"
         for sym in ff_mdec_decoder ff_adpcm_xa_decoder ff_adpcm_psx_decoder; do
-            if ! printf '%s\n' "${avc_syms}" | grep -qE "[[:space:]]${sym}$"; then
+            if ! printf '%s\n' "${avc_syms}" | grep -E "[[:space:]]${sym}$" >/dev/null; then
                 echo "ERROR: Missing required decoder symbol '${sym}' in ${prefix}/lib/libavcodec.a" >&2
                 return 1
             fi
         done
         for sym in ff_str_demuxer ff_xa_demuxer; do
-            if ! printf '%s\n' "${avf_syms}" | grep -qE "[[:space:]]${sym}$"; then
+            if ! printf '%s\n' "${avf_syms}" | grep -E "[[:space:]]${sym}$" >/dev/null; then
                 echo "ERROR: Missing required demuxer symbol '${sym}' in ${prefix}/lib/libavformat.a" >&2
                 return 1
             fi

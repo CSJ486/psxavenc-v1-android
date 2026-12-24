@@ -1,0 +1,123 @@
+﻿﻿2026-12-24T11:31:38.8099333Z ##[group]Run reactivecircus/android-emulator-runner@v2
+with:
+  api-level: 28
+  target: default
+  arch: x86_64
+  disable-animations: true
+  force-avd-creation: false
+  emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save
+  script: bash -euo pipefail <<'EMULATOR_TEST_EOF'
+mkdir -p app/build/reports/androidTests
+LOG_FILE="app/build/reports/androidTests/instrument.log"
+
+echo "Waiting for emulator boot & PackageManager readiness..."
+adb wait-for-device
+EMULATOR_READY=0
+for i in $(seq 1 90); do
+  BOOT="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+  PM_OK="$(adb shell pm path android 2>/dev/null | tr -d '\r' || true)"
+  if [ "${BOOT}" = "1" ] && [ -n "${PM_OK}" ]; then
+    echo "Emulator ready after ${i} checks."
+    EMULATOR_READY=1
+    break
+  fi
+  sleep 2
+done
+if [ "${EMULATOR_READY}" -ne 1 ]; then
+  echo "ERROR: Emulator did not finish booting / PackageManager not ready." >&2
+  exit 1
+fi
+
+adb shell df -h /data /data/local/tmp || true
+adb logcat -c || true
+
+# Bypass ddmlib SplitApkInstaller streaming pipe (times out at 240s on large 4-ABI + SAMPLE.AVI APKs)
+install_apk_reliable() {
+  local local_apk="$1"
+  local remote_name="$2"
+  local remote_path="/data/local/tmp/${remote_name}"
+  local attempt
+  for attempt in 1 2 3; do
+    echo "Installing ${local_apk} (attempt ${attempt}/3 via adb push + pm install)..."
+    adb shell rm -f "${remote_path}" || true
+    if adb push "${local_apk}" "${remote_path}" && \
+       adb shell pm install -r -t -g "${remote_path}"; then
+      adb shell rm -f "${remote_path}" || true
+      return 0
+    fi
+    echo "Install attempt ${attempt} failed; retrying after 5s..."
+    adb shell rm -f "${remote_path}" || true
+    sleep 5
+  done
+  echo "ERROR: Failed to install ${local_apk} after 3 attempts." >&2
+  return 1
+}
+
+adb uninstall com.csj486.psxencoderandroidv1 >/dev/null 2>&1 || true
+adb uninstall com.csj486.psxencoderandroidv1.test >/dev/null 2>&1 || true
+install_apk_reliable "app/build/outputs/apk/debug/app-debug.apk" "app-debug.apk"
+install_apk_reliable "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" "app-debug-androidTest.apk"
+
+echo "Running instrumentation tests..."
+set +e
+adb shell am instrument -w -r \
+  com.csj486.psxencoderandroidv1.test/androidx.test.runner.AndroidJUnitRunner \
+  | tr -d '\r' | tee "${LOG_FILE}"
+INST_RC=${PIPESTATUS[0]}
+set -e
+
+if [ "${INST_RC}" -ne 0 ] || \
+   grep -qE '^FAILURES!!!|Process crashed\.|^INSTRUMENTATION_STATUS_CODE: -(1|2)$|^INSTRUMENTATION_RESULT: shortMsg=' "${LOG_FILE}" || \
+   ! grep -qE '^OK \([1-9][0-9]* tests?\)' "${LOG_FILE}"; then
+  echo "ERROR: Instrumentation tests failed (rc=${INST_RC}). Capturing logcat tail..." >&2
+  adb logcat -d -t 500 > app/build/reports/androidTests/logcat_failure.txt || true
+  exit 1
+fi
+echo "Instrumentation tests passed!"
+EMULATOR_TEST_EOF
+
+  cores: 2
+  avd-name: test
+  emulator-boot-timeout: 600
+  emulator-port: 5554
+  disable-spellchecker: false
+  disable-linux-hw-accel: auto
+  enable-hw-keyboard: false
+  channel: stable
+env:
+  FFMPEG_VERSION: 8.0.1
+  ANDROID_API_LEVEL: 23
+  NDK_VERSION: 30.0.16248370
+  CMAKE_VERSION: 3.22.1
+  BUILD_TOOLS_VERSION: 36.0.0
+  COMPILE_SDK_VERSION: 36
+  JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/21.0.13-2/x64
+  JAVA_HOME_21_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/21.0.13-2/x64
+  GRADLE_ACTION_ID: gradle/actions/setup-gradle
+  GRADLE_USER_HOME: /home/runner/.gradle
+  GRADLE_BUILD_ACTION_SETUP_COMPLETED: true
+  GRADLE_BUILD_ACTION_CACHE_RESTORED: true
+  DEVELOCITY_INJECTION_INIT_SCRIPT_NAME: gradle-actions.inject-develocity.init.gradle
+  DEVELOCITY_INJECTION_CUSTOM_VALUE: gradle-actions
+  GITHUB_DEPENDENCY_GRAPH_ENABLED: false
+  ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+  ANDROID_HOME: /usr/local/lib/android/sdk
+Configure emulator
+Install Android SDK
+Create AVD
+Launch Emulator
+/usr/bin/sh -c bash -euo pipefail <<'EMULATOR_TEST_EOF'
+/usr/bin/sh -c mkdir -p app/build/reports/androidTests
+/usr/bin/sh -c LOG_FILE="app/build/reports/androidTests/instrument.log"
+/usr/bin/sh -c echo "Waiting for emulator boot & PackageManager readiness..."
+Waiting for emulator boot & PackageManager readiness...
+/usr/bin/sh -c adb wait-for-device
+/usr/bin/sh -c EMULATOR_READY=0
+/usr/bin/sh -c for i in $(seq 1 90); do
+/usr/bin/sh: 1: Syntax error: end of file unexpected (expecting "done")
+The process '/usr/bin/sh' failed with exit code 2
+Terminate Emulator
+USER_INFO    | Snapshots have been disabled by the user, save request is ignored.
+INFO         | Saving snapshot 'default_boot' took 0 ms
+WARNING      | Emulator client has not yet been configured.. Call configure me first!
+INFO         | remove

@@ -19,6 +19,7 @@
     <string name="action_cancel">Cancel</string>
     <string name="action_verify_file">Verify PSX File</string>
     <string name="action_generate_sample">Generate Self-Test</string>
+    <string name="action_load_sample_video">Sample Video</string>
     <string name="action_refresh">Refresh Status</string>
     <string name="action_probe_psx">Probe PSX Input</string>
 
@@ -58,6 +59,7 @@
     <string name="about_open_link_failed">No browser or compatible app available to open this link.</string>
 
     <string name="preview_open_file">Open Media</string>
+    <string name="preview_open_sample_video">Sample Video</string>
     <string name="preview_loading">Opening media stream…</string>
     <string name="preview_empty_title">PSX Audio &amp; Video Preview</string>
     <string name="preview_empty_subtitle">Open STR, STRCD, STRV, SBS, XA, XACD, ADP, SPU, VAG, SPUI, VAGI, or FFmpeg media.</string>

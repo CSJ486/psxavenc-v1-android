@@ -11,6 +11,7 @@ import com.csj486.psxencoderandroidv1.data.FileNaming
 import com.csj486.psxencoderandroidv1.data.PsxFormat
 import com.csj486.psxencoderandroidv1.data.QueueItemStatus
 import com.csj486.psxencoderandroidv1.data.SafFileHelper
+import com.csj486.psxencoderandroidv1.data.SampleAssetHelper
 import com.csj486.psxencoderandroidv1.data.SelfTestGenerator
 import com.csj486.psxencoderandroidv1.nativebridge.ConverterCaps
 import com.csj486.psxencoderandroidv1.nativebridge.EncodeResult
@@ -421,6 +422,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 UUID.randomUUID().toString(), uri, wav.name, wav.length()
             )
             appendEncLog("[selftest] Added generated 1s 440Hz WAV to Encoder queue: ${wav.name}")
+        }
+    }
+
+    fun addSampleVideoToEncoder() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ctx = getApplication<Application>()
+            try {
+                val sampleFile = SampleAssetHelper.extractSampleVideo(ctx)
+                val uri = Uri.fromFile(sampleFile)
+                _encQueue.value = _encQueue.value + BatchQueueItem(
+                    UUID.randomUUID().toString(), uri, sampleFile.name, sampleFile.length()
+                )
+                appendEncLog("[sample] Added bundled 5s sample video (rawvideo I420 + pcm_s16le): ${sampleFile.name}")
+            } catch (t: Throwable) {
+                appendEncLog("[sample] Failed to extract SAMPLE.AVI: ${t.message}")
+            }
         }
     }
 

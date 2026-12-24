@@ -7,6 +7,7 @@ import android.view.Surface
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.csj486.psxencoderandroidv1.data.SafFileHelper
+import com.csj486.psxencoderandroidv1.data.SampleAssetHelper
 import com.csj486.psxencoderandroidv1.nativebridge.NativePsxAvEnc
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -198,6 +199,32 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
 
             if (_uiState.value.settings.autoPlayOnOpen) {
                 startPlaybackInternal(mergedInfo)
+            }
+        }
+    }
+
+    fun openSampleVideo() {
+        val ctx = getApplication<Application>()
+        _uiState.update {
+            it.copy(
+                playbackState = PreviewPlaybackState.LOADING,
+                errorMessage = null,
+                completionMessage = null,
+                statusBanner = "Extracting ${SampleAssetHelper.SAMPLE_VIDEO_ASSET_NAME}…"
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val sampleFile = SampleAssetHelper.extractSampleVideo(ctx)
+                openUri(Uri.fromFile(sampleFile), addToPlaylist = true)
+            } catch (t: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        playbackState = PreviewPlaybackState.ERROR,
+                        statusBanner = null,
+                        errorMessage = "Failed to load sample video: ${t.message}"
+                    )
+                }
             }
         }
     }

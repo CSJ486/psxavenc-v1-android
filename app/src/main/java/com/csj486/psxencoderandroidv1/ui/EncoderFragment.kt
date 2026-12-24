@@ -171,6 +171,7 @@ class EncoderFragment : Fragment() {
         spBits.onItemSelectedListener = itemSelected
 
         view.findViewById<Button>(R.id.btn_enc_add_files).setOnClickListener { pickFiles.launch(arrayOf("video/*", "audio/*", "*/*")) }
+        view.findViewById<Button>(R.id.btn_enc_add_sample).setOnClickListener { vm.addSampleVideoToEncoder() }
         view.findViewById<Button>(R.id.btn_enc_pick_out).setOnClickListener { pickOutDir.launch(null) }
         view.findViewById<Button>(R.id.btn_enc_clear).setOnClickListener { vm.clearEncQueue() }
         btnStart.setOnClickListener {

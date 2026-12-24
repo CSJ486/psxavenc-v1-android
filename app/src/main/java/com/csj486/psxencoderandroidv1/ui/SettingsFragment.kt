@@ -59,6 +59,10 @@ class SettingsFragment : Fragment() {
             vm.generateSelfTestSample()
             vm.selectTab(1)
         }
+        view.findViewById<Button>(R.id.btn_settings_sample_video).setOnClickListener {
+            vm.addSampleVideoToEncoder()
+            vm.selectTab(1)
+        }
         view.findViewById<Button>(R.id.btn_settings_about).setOnClickListener {
             AboutActivity.launch(requireContext())
         }

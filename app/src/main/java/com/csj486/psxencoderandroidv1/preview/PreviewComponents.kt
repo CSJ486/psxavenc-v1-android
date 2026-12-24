@@ -85,6 +85,7 @@ fun PreviewVideoViewport(
     onOpenFile: () -> Unit,
     onToggleOverlay: () -> Unit,
     onRetrySurface: () -> Unit = {},
+    onOpenSampleVideo: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val info = state.mediaInfo
@@ -213,11 +214,22 @@ fun PreviewVideoViewport(
                         textAlign = TextAlign.Center
                     )
                     Spacer(Modifier.height(14.dp))
-                    Button(
-                        onClick = onOpenFile,
-                        modifier = Modifier.testTag("preview_empty_open_button")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(stringResource(R.string.preview_open_file))
+                        Button(
+                            onClick = onOpenFile,
+                            modifier = Modifier.testTag("preview_empty_open_button")
+                        ) {
+                            Text(stringResource(R.string.preview_open_file))
+                        }
+                        OutlinedButton(
+                            onClick = onOpenSampleVideo,
+                            modifier = Modifier.testTag("preview_empty_sample_button")
+                        ) {
+                            Text(stringResource(R.string.preview_open_sample_video))
+                        }
                     }
                 }
             }

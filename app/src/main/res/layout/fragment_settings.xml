@@ -84,6 +84,16 @@
                     android:textColor="@color/holo_text_primary" />
             </LinearLayout>
 
+            <Button
+                android:id="@+id/btn_settings_sample_video"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="4dp"
+                android:background="@drawable/holo_btn"
+                android:text="@string/action_load_sample_video"
+                android:textSize="12sp"
+                android:textColor="@color/holo_text_primary" />
+
             <TextView
                 android:id="@+id/tv_verify_summary"
                 android:layout_width="match_parent"

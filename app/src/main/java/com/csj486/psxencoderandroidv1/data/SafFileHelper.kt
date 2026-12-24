@@ -62,6 +62,15 @@ object SafFileHelper {
     fun queryMeta(contentResolver: ContentResolver, uri: Uri): UriMeta {
         var name = uri.lastPathSegment ?: "input"
         var size = -1L
+        if (uri.scheme == ContentResolver.SCHEME_FILE) {
+            val path = uri.path
+            if (!path.isNullOrBlank()) {
+                val f = File(path)
+                if (f.exists()) {
+                    return UriMeta(f.name, f.length())
+                }
+            }
+        }
         contentResolver.query(
             uri,
             arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.VideoFile
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -106,7 +107,8 @@ fun PreviewScreen(
             onApplyManualConfig = viewModel::applyManualConfigAndReopen,
             onShowDiagnostics = viewModel::setShowDiagnosticsPanel,
             onCompletionShown = viewModel::clearCompletionMessage,
-            onRetrySurface = viewModel::retrySurface
+            onRetrySurface = viewModel::retrySurface,
+            onOpenSampleVideo = viewModel::openSampleVideo
         )
     }
 }
@@ -140,7 +142,8 @@ fun PreviewScreenContent(
     onApplyManualConfig: (PreviewManualConfig) -> Unit,
     onShowDiagnostics: (Boolean) -> Unit,
     onCompletionShown: () -> Unit,
-    onRetrySurface: () -> Unit = {}
+    onRetrySurface: () -> Unit = {},
+    onOpenSampleVideo: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -184,6 +187,7 @@ fun PreviewScreenContent(
     val latestPickSingleFile by rememberUpdatedState(onPickSingleFile)
     val latestToggleOverlay by rememberUpdatedState(onToggleOverlay)
     val latestRetrySurface by rememberUpdatedState(onRetrySurface)
+    val latestOpenSampleVideo by rememberUpdatedState(onOpenSampleVideo)
 
     val movableViewport = remember {
         androidx.compose.runtime.movableContentOf<PreviewUiState, Modifier> { curState, mod ->
@@ -193,6 +197,7 @@ fun PreviewScreenContent(
                 onOpenFile = { latestPickSingleFile() },
                 onToggleOverlay = { latestToggleOverlay() },
                 onRetrySurface = { latestRetrySurface() },
+                onOpenSampleVideo = { latestOpenSampleVideo() },
                 modifier = mod
             )
         }
@@ -267,6 +272,15 @@ fun PreviewScreenContent(
                                 expanded = menuExpanded,
                                 onDismissRequest = { menuExpanded = false }
                             ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.preview_open_sample_video)) },
+                                    leadingIcon = { Icon(Icons.Outlined.VideoFile, contentDescription = null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onOpenSampleVideo()
+                                    },
+                                    modifier = Modifier.testTag("preview_menu_sample_video")
+                                )
                                 DropdownMenuItem(
                                     text = { Text("Manual Config (SPU/SBS)") },
                                     leadingIcon = { Icon(Icons.Outlined.Tune, contentDescription = null) },

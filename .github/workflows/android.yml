@@ -526,16 +526,42 @@ jobs:
   host-sanitizers:
     name: Host CLI, Ported Core & Sanitizer Verification (ASan+UBSan+LSan)
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Install host build tools & FFmpeg headers
         run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc libc6-dev pkg-config python3 \
-            libavformat-dev libavcodec-dev libavutil-dev libswresample-dev libswscale-dev ffmpeg
+          set -euo pipefail
+          PKGS=()
+          command -v gcc >/dev/null 2>&1 || PKGS+=(gcc)
+          [ -f /usr/include/stdio.h ] || PKGS+=(libc6-dev)
+          command -v pkg-config >/dev/null 2>&1 || PKGS+=(pkg-config)
+          command -v python3 >/dev/null 2>&1 || PKGS+=(python3)
+          command -v ffmpeg >/dev/null 2>&1 || PKGS+=(ffmpeg)
+          if ! command -v pkg-config >/dev/null 2>&1 || \
+             ! pkg-config --exists libavformat libavcodec libavutil libswresample libswscale 2>/dev/null; then
+            PKGS+=(libavformat-dev libavcodec-dev libavutil-dev libswresample-dev libswscale-dev)
+          fi
+          if [ "${#PKGS[@]}" -gt 0 ]; then
+            mapfile -t PKGS < <(printf '%s\n' "${PKGS[@]}" | awk '!seen[$0]++')
+            APT_OPTS=(-o Acquire::Retries=3 -o Acquire::ForceIPv4=true -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
+            switch_mirror() {
+              sudo sed -i 's|https\?://azure\.archive\.ubuntu\.com/ubuntu|http://archive.ubuntu.com/ubuntu|g' \
+                /etc/apt/apt-mirrors.txt /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true
+            }
+            if ! timeout 120 sudo apt-get "${APT_OPTS[@]}" update; then
+              switch_mirror
+              sudo apt-get "${APT_OPTS[@]}" update
+            fi
+            if ! timeout 300 sudo DEBIAN_FRONTEND=noninteractive apt-get "${APT_OPTS[@]}" install -y --no-install-recommends "${PKGS[@]}"; then
+              sudo dpkg --configure -a 2>/dev/null || true
+              switch_mirror
+              sudo apt-get "${APT_OPTS[@]}" update
+              sudo DEBIAN_FRONTEND=noninteractive apt-get "${APT_OPTS[@]}" install -y --no-install-recommends "${PKGS[@]}"
+            fi
+          fi
 
       - name: Run fixture suite (ASan+UBSan+LSan) and host verifier
         run: |
@@ -552,22 +578,76 @@ jobs:
   ps1-emulator-test:
     name: PS1 Emulator Playback Test (Mednafen + OpenBIOS)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Cache PS1 OpenBIOS and PCSX-Redux runtime
+        uses: actions/cache@v4
+        with:
+          path: tests/ps1-emulator/.cache
+          key: ps1-emulator-cache-${{ runner.os }}-${{ hashFiles('tests/ps1-emulator/emulator-setup.sh') }}
+          restore-keys: |
+            ps1-emulator-cache-${{ runner.os }}-
+
       - name: Install PS1 emulator, MIPS cross-compiler, FFmpeg & Xvfb dependencies
         run: |
           set -euo pipefail
-          sudo apt-get update
-          MIPSEL_PKGS="gcc-14-mipsel-linux-gnu binutils-mipsel-linux-gnu"
-          if apt-cache policy gcc-mipsel-linux-gnu 2>/dev/null | grep -E "Candidate:\s+[^(\s]" >/dev/null; then
-            MIPSEL_PKGS="gcc-mipsel-linux-gnu"
+          export PATH="${PATH}:/usr/games"
+          PKGS=()
+          command -v gcc >/dev/null 2>&1 || PKGS+=(gcc)
+          [ -f /usr/include/stdio.h ] || PKGS+=(libc6-dev)
+          command -v make >/dev/null 2>&1 || PKGS+=(make)
+          command -v python3 >/dev/null 2>&1 || PKGS+=(python3)
+          command -v curl >/dev/null 2>&1 || PKGS+=(curl)
+          command -v unzip >/dev/null 2>&1 || PKGS+=(unzip)
+          command -v zip >/dev/null 2>&1 || PKGS+=(zip)
+          command -v pkg-config >/dev/null 2>&1 || PKGS+=(pkg-config)
+          command -v xvfb-run >/dev/null 2>&1 || PKGS+=(xvfb)
+          if ! dpkg-query -W -f='${Status}' libgl1-mesa-dri 2>/dev/null | grep -q "install ok installed"; then
+            PKGS+=(libgl1-mesa-dri)
           fi
-          sudo apt-get install -y gcc libc6-dev mednafen xvfb mesa-utils libgl1-mesa-dri ffmpeg \
-            ${MIPSEL_PKGS} make python3 curl unzip pkg-config zip \
-            libavformat-dev libavcodec-dev libavutil-dev libswresample-dev libswscale-dev
+          command -v mednafen >/dev/null 2>&1 || PKGS+=(mednafen)
+          command -v ffmpeg >/dev/null 2>&1 || PKGS+=(ffmpeg)
+          if ! command -v pkg-config >/dev/null 2>&1 || \
+             ! pkg-config --exists libavformat libavcodec libavutil libswresample libswscale 2>/dev/null; then
+            PKGS+=(libavformat-dev libavcodec-dev libavutil-dev libswresample-dev libswscale-dev)
+          fi
+          NEED_MIPSEL=0
+          if ! command -v mipsel-linux-gnu-gcc >/dev/null 2>&1 && \
+             ! command -v mipsel-linux-gnu-gcc-14 >/dev/null 2>&1 && \
+             ! command -v mipsel-linux-gnu-gcc-12 >/dev/null 2>&1; then
+            NEED_MIPSEL=1
+          fi
+
+          if [ "${#PKGS[@]}" -gt 0 ] || [ "${NEED_MIPSEL}" -eq 1 ]; then
+            APT_OPTS=(-o Acquire::Retries=3 -o Acquire::ForceIPv4=true -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
+            switch_mirror() {
+              sudo sed -i 's|https\?://azure\.archive\.ubuntu\.com/ubuntu|http://archive.ubuntu.com/ubuntu|g' \
+                /etc/apt/apt-mirrors.txt /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true
+            }
+            if ! timeout 120 sudo apt-get "${APT_OPTS[@]}" update; then
+              switch_mirror
+              sudo apt-get "${APT_OPTS[@]}" update
+            fi
+            if [ "${NEED_MIPSEL}" -eq 1 ]; then
+              if apt-cache policy gcc-mipsel-linux-gnu 2>/dev/null | grep -E "Candidate:\s+[^(\s]" >/dev/null; then
+                PKGS+=(gcc-mipsel-linux-gnu)
+              else
+                PKGS+=(gcc-14-mipsel-linux-gnu binutils-mipsel-linux-gnu)
+              fi
+            fi
+            mapfile -t PKGS < <(printf '%s\n' "${PKGS[@]}" | awk '!seen[$0]++')
+            echo "Installing missing packages (--no-install-recommends): ${PKGS[*]}"
+            if ! timeout 300 sudo DEBIAN_FRONTEND=noninteractive apt-get "${APT_OPTS[@]}" install -y --no-install-recommends "${PKGS[@]}"; then
+              echo "Primary mirror stalled/failed; switching to archive.ubuntu.com and retrying..."
+              sudo dpkg --configure -a 2>/dev/null || true
+              switch_mirror
+              sudo apt-get "${APT_OPTS[@]}" update
+              sudo DEBIAN_FRONTEND=noninteractive apt-get "${APT_OPTS[@]}" install -y --no-install-recommends "${PKGS[@]}"
+            fi
+          fi
 
       - name: Set up PS1 emulator binaries and MIT OpenBIOS
         run: |

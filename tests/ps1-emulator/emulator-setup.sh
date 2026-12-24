@@ -32,14 +32,30 @@ command -v make >/dev/null 2>&1 || MISSING_PKGS+=(make)
 command -v python3 >/dev/null 2>&1 || MISSING_PKGS+=(python3)
 command -v curl >/dev/null 2>&1 || MISSING_PKGS+=(curl)
 command -v unzip >/dev/null 2>&1 || MISSING_PKGS+=(unzip)
-command -v glxinfo >/dev/null 2>&1 || MISSING_PKGS+=(mesa-utils libgl1-mesa-dri)
-pkg-config --exists libavformat libavcodec libavutil libswresample libswscale >/dev/null 2>&1 || \
-  MISSING_PKGS+=(pkg-config libavformat-dev libavcodec-dev libavutil-dev libswresample-dev libswscale-dev)
+if ! dpkg-query -W -f='${Status}' libgl1-mesa-dri 2>/dev/null | grep -q "install ok installed"; then
+  MISSING_PKGS+=(libgl1-mesa-dri)
+fi
+if ! command -v pkg-config >/dev/null 2>&1 || \
+   ! pkg-config --exists libavformat libavcodec libavutil libswresample libswscale >/dev/null 2>&1; then
+  command -v pkg-config >/dev/null 2>&1 || MISSING_PKGS+=(pkg-config)
+  MISSING_PKGS+=(libavformat-dev libavcodec-dev libavutil-dev libswresample-dev libswscale-dev)
+fi
 
 if [ "${#MISSING_PKGS[@]}" -gt 0 ]; then
   echo "Installing missing PS1 emulator/toolchain dependencies: ${MISSING_PKGS[*]}"
-  ${SUDO} apt-get update -qq
-  DEBIAN_FRONTEND=noninteractive ${SUDO} apt-get install -y -qq "${MISSING_PKGS[@]}"
+  APT_OPTS=(-o Acquire::Retries=3 -o Acquire::ForceIPv4=true -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
+  if ! timeout 120 ${SUDO} apt-get "${APT_OPTS[@]}" update -qq; then
+    ${SUDO} sed -i 's|https\?://azure\.archive\.ubuntu\.com/ubuntu|http://archive.ubuntu.com/ubuntu|g' \
+      /etc/apt/apt-mirrors.txt /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true
+    ${SUDO} apt-get "${APT_OPTS[@]}" update -qq
+  fi
+  if ! timeout 300 env DEBIAN_FRONTEND=noninteractive ${SUDO} apt-get "${APT_OPTS[@]}" install -y --no-install-recommends -qq "${MISSING_PKGS[@]}"; then
+    ${SUDO} dpkg --configure -a 2>/dev/null || true
+    ${SUDO} sed -i 's|https\?://azure\.archive\.ubuntu\.com/ubuntu|http://archive.ubuntu.com/ubuntu|g' \
+      /etc/apt/apt-mirrors.txt /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true
+    ${SUDO} apt-get "${APT_OPTS[@]}" update -qq
+    DEBIAN_FRONTEND=noninteractive ${SUDO} apt-get "${APT_OPTS[@]}" install -y --no-install-recommends -qq "${MISSING_PKGS[@]}"
+  fi
 fi
 
 MIPSEL_GCC="$(command -v mipsel-linux-gnu-gcc || command -v mipsel-linux-gnu-gcc-14 || command -v mipsel-linux-gnu-gcc-12)"

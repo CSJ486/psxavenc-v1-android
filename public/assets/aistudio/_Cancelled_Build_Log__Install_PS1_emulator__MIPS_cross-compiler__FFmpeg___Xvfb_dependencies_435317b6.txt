@@ -1,0 +1,240 @@
+﻿﻿2026-12-24T12:09:13.3185132Z ##[group]Run set -euo pipefail
+set -euo pipefail
+sudo apt-get update
+MIPSEL_PKGS="gcc-14-mipsel-linux-gnu binutils-mipsel-linux-gnu"
+if apt-cache policy gcc-mipsel-linux-gnu 2>/dev/null | grep -E "Candidate:\s+[^(\s]" >/dev/null; then
+  MIPSEL_PKGS="gcc-mipsel-linux-gnu"
+fi
+sudo apt-get install -y gcc libc6-dev mednafen xvfb mesa-utils libgl1-mesa-dri ffmpeg \
+  ${MIPSEL_PKGS} make python3 curl unzip pkg-config zip \
+  libavformat-dev libavcodec-dev libavutil-dev libswresample-dev libswscale-dev
+shell: /usr/bin/bash -e {0}
+env:
+  FFMPEG_VERSION: 8.0.1
+  ANDROID_API_LEVEL: 23
+  NDK_VERSION: 30.0.16248370
+  CMAKE_VERSION: 3.22.1
+  BUILD_TOOLS_VERSION: 36.0.0
+  COMPILE_SDK_VERSION: 36
+Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+Hit:2 http://azure.archive.ubuntu.com/ubuntu noble InRelease
+Get:3 http://azure.archive.ubuntu.com/ubuntu noble-updates InRelease [126 kB]
+Get:6 https://packages.microsoft.com/ubuntu/24.04/prod noble InRelease [3600 B]
+Get:7 https://packages.microsoft.com/ubuntu/24.04/prod noble/main arm64 Packages [945 kB]
+Get:8 https://packages.microsoft.com/ubuntu/24.04/prod noble/main amd64 Packages [1023 kB]
+Get:9 https://packages.microsoft.com/ubuntu/24.04/prod noble/main armhf Packages [12.7 kB]
+Get:4 http://azure.archive.ubuntu.com/ubuntu noble-backports InRelease [126 kB]
+Get:5 http://azure.archive.ubuntu.com/ubuntu noble-security InRelease [126 kB]
+Get:10 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages [1597 kB]
+Get:11 http://azure.archive.ubuntu.com/ubuntu noble-updates/main Translation-en [336 kB]
+Get:12 http://azure.archive.ubuntu.com/ubuntu noble-updates/universe amd64 Packages [1760 kB]
+Get:13 http://azure.archive.ubuntu.com/ubuntu noble-updates/universe Translation-en [365 kB]
+Get:14 http://azure.archive.ubuntu.com/ubuntu noble-updates/restricted amd64 Packages [2151 kB]
+Get:15 http://azure.archive.ubuntu.com/ubuntu noble-updates/restricted Translation-en [488 kB]
+Get:16 http://azure.archive.ubuntu.com/ubuntu noble-updates/multiverse amd64 Packages [50.7 kB]
+Get:17 http://azure.archive.ubuntu.com/ubuntu noble-updates/multiverse Translation-en [15.2 kB]
+Get:18 http://azure.archive.ubuntu.com/ubuntu noble-backports/main amd64 Packages [64.9 kB]
+Get:19 http://azure.archive.ubuntu.com/ubuntu noble-backports/universe amd64 Packages [34.8 kB]
+Get:20 http://azure.archive.ubuntu.com/ubuntu noble-security/main amd64 Packages [1318 kB]
+Get:21 http://azure.archive.ubuntu.com/ubuntu noble-security/main Translation-en [261 kB]
+Get:22 http://azure.archive.ubuntu.com/ubuntu noble-security/universe amd64 Packages [1292 kB]
+Get:23 http://azure.archive.ubuntu.com/ubuntu noble-security/universe Translation-en [275 kB]
+Get:24 http://azure.archive.ubuntu.com/ubuntu noble-security/restricted amd64 Packages [1983 kB]
+Get:25 http://azure.archive.ubuntu.com/ubuntu noble-security/restricted Translation-en [453 kB]
+Get:26 http://azure.archive.ubuntu.com/ubuntu noble-security/multiverse amd64 Packages [54.3 kB]
+Get:27 http://azure.archive.ubuntu.com/ubuntu noble-security/multiverse Translation-en [13.5 kB]
+Fetched 14.9 MB in 59s (251 kB/s)
+Reading package lists...
+Reading package lists...
+Building dependency tree...
+Reading state information...
+gcc is already the newest version (4:13.2.0-7ubuntu1).
+xvfb is already the newest version (2:21.1.12-1ubuntu1.9).
+libgl1-mesa-dri is already the newest version (25.2.8-0ubuntu0.24.04.5).
+libgl1-mesa-dri set to manually installed.
+make is already the newest version (4.3-4.1build2).
+python3 is already the newest version (3.12.3-0ubuntu2.1).
+unzip is already the newest version (6.0-28ubuntu4.1).
+pkg-config is already the newest version (1.8.1-2build1).
+The following additional packages will be installed:
+  binutils-mipsel-linux-gnu cpp-12-mipsel-linux-gnu cpp-mipsel-linux-gnu
+  gcc-12-cross-base-mipsen gcc-12-mipsel-linux-gnu
+  gcc-12-mipsel-linux-gnu-base gcc-14-cross-base-mipsen i965-va-driver
+  intel-media-va-driver libaacs0 libass9 libasyncns0 libatomic1-mipsel-cross
+  libavc1394-0 libavcodec60 libavdevice60 libavfilter9 libavformat60
+  libavutil58 libbdplus0 libblas3 libbluray2 libbs2b0 libc-bin libc-dev-bin
+  libc6 libc6-dev-mipsel-cross libc6-i386 libc6-mipsel-cross libcaca0
+  libcdio-cdda2t64 libcdio-paranoia2t64 libcdio19t64 libchromaprint1 libcjson1
+  libcodec2-1.2 libcurl3t64-gnutls libcurl4t64 libdav1d7 libdc1394-25
+  libdecor-0-0 libdecor-0-plugin-1-gtk libegl-mesa0 libegl1 libflac12t64
+  libflite1 libgcc-12-dev-mipsel-cross libgcc-s1-mipsel-cross libgles2 libgme0
+  libgomp1-mipsel-cross libgsm1 libhwy1t64 libiec61883-0 libigdgmm12
+  libjack-jackd2-0 libjxl0.7 liblapack3 liblilv-0-0 libmbedcrypto7t64
+  libmp3lame0 libmpcdec6 libmpg123-0t64 libmysofa1 libopenal-data libopenal1
+  libopenmpt0t64 libopus0 libplacebo338 libpocketsphinx3 libpostproc57
+  libpulse0 librav1e0 libraw1394-11 librist4 librsvg2-2 librsvg2-common
+  librubberband2 libsamplerate0 libsdl2-2.0-0 libserd-0-0 libshine3
+  libsndfile1 libsndio7.0 libsord-0-0 libsoxr0 libspeex1 libsphinxbase3t64
+  libsratom-0-0 libsrt1.5-gnutls libssh-gcrypt-4 libsvtav1enc1d1
+  libswresample4 libswscale7 libtheora0 libtrio2 libtwolame0 libudfread0
+  libunibreak5 libva-drm2 libva-x11-2 libva2 libvdpau1 libvidstab1.1
+  libvorbisenc2 libvorbisidec1 libvpl2 libvpx9 libx264-164 libx265-199
+  libxcb-shape0 libxcb-xkb1 libxkbcommon-x11-0 libxv1 libxvidcore4 libzimg2
+  libzix-0-0 libzvbi-common libzvbi0t64 linux-libc-dev-mipsel-cross locales
+  mednaffe mesa-utils-bin mesa-va-drivers mesa-vdpau-drivers
+  ocl-icd-libopencl1 pocketsphinx-en-us va-driver-all vdpau-driver-all
+Suggested packages:
+  binutils-doc gcc-12-locales cpp-12-doc cpp-doc ffmpeg-doc
+  gcc-12-multilib-mipsel-linux-gnu gcc-12-doc manpages-dev
+  gdb-mipsel-linux-gnu gcc-doc i965-va-driver-shaders libcuda1 libnvcuvid1
+  libnvidia-encode1 libbluray-bdj glibc-doc libnss-nis libnss-nisplus jackd2
+  libportaudio2 opus-tools pulseaudio libraw1394-doc librsvg2-bin serdi sndiod
+  sordi speex opencl-icd libvdpau-va-gl1
+Recommended packages:
+  manpages-dev libc-devtools
+The following NEW packages will be installed:
+  binutils-mipsel-linux-gnu cpp-12-mipsel-linux-gnu cpp-mipsel-linux-gnu
+  ffmpeg gcc-12-cross-base-mipsen gcc-12-mipsel-linux-gnu
+  gcc-12-mipsel-linux-gnu-base gcc-14-cross-base-mipsen gcc-mipsel-linux-gnu
+  i965-va-driver intel-media-va-driver libaacs0 libass9 libasyncns0
+  libatomic1-mipsel-cross libavc1394-0 libavcodec-dev libavcodec60
+  libavdevice60 libavfilter9 libavformat-dev libavformat60 libavutil-dev
+  libavutil58 libbdplus0 libblas3 libbluray2 libbs2b0 libc6-dev-mipsel-cross
+  libc6-mipsel-cross libcaca0 libcdio-cdda2t64 libcdio-paranoia2t64
+  libcdio19t64 libchromaprint1 libcjson1 libcodec2-1.2 libdav1d7 libdc1394-25
+  libdecor-0-0 libdecor-0-plugin-1-gtk libegl-mesa0 libegl1 libflac12t64
+  libflite1 libgcc-12-dev-mipsel-cross libgcc-s1-mipsel-cross libgles2 libgme0
+  libgomp1-mipsel-cross libgsm1 libhwy1t64 libiec61883-0 libigdgmm12
+  libjack-jackd2-0 libjxl0.7 liblapack3 liblilv-0-0 libmbedcrypto7t64
+  libmp3lame0 libmpcdec6 libmpg123-0t64 libmysofa1 libopenal-data libopenal1
+  libopenmpt0t64 libopus0 libplacebo338 libpocketsphinx3 libpostproc57
+  libpulse0 librav1e0 libraw1394-11 librist4 librsvg2-2 librsvg2-common
+  librubberband2 libsamplerate0 libsdl2-2.0-0 libserd-0-0 libshine3
+  libsndfile1 libsndio7.0 libsord-0-0 libsoxr0 libspeex1 libsphinxbase3t64
+  libsratom-0-0 libsrt1.5-gnutls libssh-gcrypt-4 libsvtav1enc1d1
+  libswresample-dev libswresample4 libswscale-dev libswscale7 libtheora0
+  libtrio2 libtwolame0 libudfread0 libunibreak5 libva-drm2 libva-x11-2 libva2
+  libvdpau1 libvidstab1.1 libvorbisenc2 libvorbisidec1 libvpl2 libvpx9
+  libx264-164 libx265-199 libxcb-shape0 libxcb-xkb1 libxkbcommon-x11-0 libxv1
+  libxvidcore4 libzimg2 libzix-0-0 libzvbi-common libzvbi0t64
+  linux-libc-dev-mipsel-cross mednafen mednaffe mesa-utils mesa-utils-bin
+  mesa-va-drivers mesa-vdpau-drivers ocl-icd-libopencl1 pocketsphinx-en-us
+  va-driver-all vdpau-driver-all
+The following packages will be upgraded:
+  curl libc-bin libc-dev-bin libc6 libc6-dev libc6-i386 libcurl3t64-gnutls
+  libcurl4t64 locales zip
+10 upgraded, 131 newly installed, 0 to remove and 243 not upgraded.
+Need to get 158 MB of archives.
+After this operation, 393 MB of additional disk space will be used.
+Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+Get:2 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 libc6-dev amd64 2.39-0ubuntu8.14 [2124 kB]
+Get:3 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 libc-dev-bin amd64 2.39-0ubuntu8.14 [20.4 kB]
+Get:4 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 libc6-i386 amd64 2.39-0ubuntu8.14 [2787 kB]
+Get:5 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 libc6 amd64 2.39-0ubuntu8.14 [3268 kB]
+Get:6 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 libc-bin amd64 2.39-0ubuntu8.14 [682 kB]
+Get:7 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 locales all 2.39-0ubuntu8.14 [4237 kB]
+Get:8 http://azure.archive.ubuntu.com/ubuntu noble-updates/universe amd64 gcc-12-mipsel-linux-gnu-base amd64 12.4.0-2ubuntu1~24.04cross8 [46.9 kB]
+Get:9 http://azure.archive.ubuntu.com/ubuntu noble-updates/universe amd64 cpp-12-mipsel-linux-gnu amd64 12.4.0-2ubuntu1~24.04cross8 [8914 kB]
+Get:10 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 cpp-mipsel-linux-gnu amd64 4:12.2.0-4 [3264 B]
+Get:11 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 curl amd64 8.5.0-2ubuntu10.17 [226 kB]
+Get:12 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 libcurl4t64 amd64 8.5.0-2ubuntu10.17 [345 kB]
+Get:13 http://azure.archive.ubuntu.com/ubuntu noble-updates/universe amd64 libva2 amd64 2.20.0-2ubuntu0.2 [66.4 kB]
+Get:14 http://azure.archive.ubuntu.com/ubuntu noble-updates/universe amd64 libva-drm2 amd64 2.20.0-2ubuntu0.2 [7124 B]
+Get:15 http://azure.archive.ubuntu.com/ubuntu noble-updates/universe amd64 libva-x11-2 amd64 2.20.0-2ubuntu0.2 [12.0 kB]
+Get:16 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libvdpau1 amd64 1.5-2build1 [27.8 kB]
+Get:17 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libvpl2 amd64 2023.3.0-1build1 [99.8 kB]
+Get:18 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 ocl-icd-libopencl1 amd64 2.3.2-1build1 [38.5 kB]
+Get:19 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libavutil58 amd64 7:6.1.1-3ubuntu5 [401 kB]
+Get:20 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libcodec2-1.2 amd64 1.2.0-2build1 [8998 kB]
+Get:21 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libdav1d7 amd64 1.4.1-1build1 [604 kB]
+Get:22 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libgsm1 amd64 1.0.22-1build1 [27.8 kB]
+Get:23 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libhwy1t64 amd64 1.0.7-8.1build1 [584 kB]
+Get:24 http://azure.archive.ubuntu.com/ubuntu noble-updates/universe amd64 libjxl0.7 amd64 0.7.0-10.2ubuntu6.1 [1001 kB]
+Get:25 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libmp3lame0 amd64 3.100-6build1 [142 kB]
+Get:26 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libopus0 amd64 1.4-1build1 [208 kB]
+Get:27 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 librav1e0 amd64 0.7.1-2 [1022 kB]
+Get:28 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 librsvg2-2 amd64 2.58.0+dfsg-1ubuntu0.1 [2141 kB]
+Get:29 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libshine3 amd64 3.1.1-2build1 [23.2 kB]
+Get:30 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 libspeex1 amd64 1.2.1-2ubuntu2.24.04.2 [59.8 kB]
+Get:31 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libsvtav1enc1d1 amd64 1.7.0+dfsg-2build1 [2425 kB]
+Get:32 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libsoxr0 amd64 0.1.3-4build3 [80.0 kB]
+Get:33 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libswresample4 amd64 7:6.1.1-3ubuntu5 [63.8 kB]
+Get:34 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libtheora0 amd64 1.1.1+dfsg.1-16.1build3 [211 kB]
+Get:35 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libtwolame0 amd64 0.4.0-2build3 [52.3 kB]
+Get:36 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libvorbisenc2 amd64 1.3.7-1build3 [80.8 kB]
+Get:37 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 libvpx9 amd64 1.14.0-1ubuntu2.3 [1143 kB]
+Get:38 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libx264-164 amd64 2:0.164.3108+git31e19f9-1 [604 kB]
+Get:39 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libx265-199 amd64 3.5-2build1 [1226 kB]
+Get:40 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libxvidcore4 amd64 2:1.3.7-1build1 [219 kB]
+Get:41 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libzvbi-common all 0.2.42-2 [42.4 kB]
+Get:42 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libzvbi0t64 amd64 0.2.42-2 [261 kB]
+Get:43 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libavcodec60 amd64 7:6.1.1-3ubuntu5 [5851 kB]
+Get:44 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libraw1394-11 amd64 2.1.2-2build3 [26.2 kB]
+Get:45 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libavc1394-0 amd64 0.5.4-5build3 [15.4 kB]
+Get:46 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libunibreak5 amd64 5.1-2build1 [25.0 kB]
+Get:47 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libass9 amd64 1:0.17.1-2build1 [104 kB]
+Get:48 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libudfread0 amd64 1.1.2-1build1 [19.0 kB]
+Get:49 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libbluray2 amd64 1:1.3.4-1build1 [159 kB]
+Get:50 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libchromaprint1 amd64 1.5.1-5 [30.5 kB]
+Get:51 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libgme0 amd64 0.6.3-7build1 [134 kB]
+Get:52 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 libmpg123-0t64 amd64 1.32.5-1ubuntu1.1 [169 kB]
+Get:53 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libopenmpt0t64 amd64 0.7.3-1.1build3 [647 kB]
+Get:54 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libcjson1 amd64 1.7.17-1 [24.8 kB]
+Get:55 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libmbedcrypto7t64 amd64 2.28.8-1 [209 kB]
+Get:56 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 librist4 amd64 0.2.10+dfsg-2 [74.9 kB]
+Get:57 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libsrt1.5-gnutls amd64 1.5.3-1build2 [316 kB]
+Get:58 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 libssh-gcrypt-4 amd64 0.10.6-2ubuntu0.6 [227 kB]
+Get:59 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libavformat60 amd64 7:6.1.1-3ubuntu5 [1153 kB]
+Get:60 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libbs2b0 amd64 3.1.0+dfsg-7build1 [10.6 kB]
+Get:61 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libflite1 amd64 2.2-6build3 [13.6 MB]
+Get:62 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libserd-0-0 amd64 0.32.2-1 [43.6 kB]
+Get:63 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libzix-0-0 amd64 0.4.2-2build1 [23.6 kB]
+Get:64 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libsord-0-0 amd64 0.16.16-2build1 [15.8 kB]
+Get:65 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libsratom-0-0 amd64 0.6.16-1build1 [17.3 kB]
+Get:66 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 liblilv-0-0 amd64 0.24.22-1build1 [41.0 kB]
+Get:67 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libmysofa1 amd64 1.3.2+dfsg-2ubuntu2 [1158 kB]
+Get:68 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libplacebo338 amd64 6.338.2-2build1 [2654 kB]
+Get:69 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 libblas3 amd64 3.12.0-3build1.1 [238 kB]
+Get:70 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 liblapack3 amd64 3.12.0-3build1.1 [2646 kB]
+Get:71 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libasyncns0 amd64 0.8-6build4 [11.3 kB]
+Get:72 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libflac12t64 amd64 1.4.3+ds-2.1ubuntu2 [197 kB]
+Get:73 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 libsndfile1 amd64 1.2.2-1ubuntu5.24.04.3 [210 kB]
+Get:74 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 libpulse0 amd64 1:16.1+dfsg1-2ubuntu10.1 [292 kB]
+Get:75 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libsphinxbase3t64 amd64 0.8+5prealpha+1-17build2 [126 kB]
+Get:76 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libpocketsphinx3 amd64 0.8.0+real5prealpha+1-15ubuntu5 [133 kB]
+Get:77 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libpostproc57 amd64 7:6.1.1-3ubuntu5 [49.9 kB]
+Get:78 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libsamplerate0 amd64 0.2.2-4build1 [1344 kB]
+Get:79 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 librubberband2 amd64 3.3.0+dfsg-2build1 [130 kB]
+Get:80 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libswscale7 amd64 7:6.1.1-3ubuntu5 [193 kB]
+Get:81 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libvidstab1.1 amd64 1.1.0-2build1 [38.5 kB]
+Get:82 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libzimg2 amd64 3.0.5+ds1-1build1 [254 kB]
+Get:83 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libavfilter9 amd64 7:6.1.1-3ubuntu5 [4235 kB]
+Get:84 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 libcaca0 amd64 0.99.beta20-4ubuntu0.3 [209 kB]
+Get:85 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 libcdio19t64 amd64 2.1.0-4.1ubuntu1.2 [62.4 kB]
+Get:86 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libcdio-cdda2t64 amd64 10.2+2.0.1-1.1build2 [16.5 kB]
+Get:87 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libcdio-paranoia2t64 amd64 10.2+2.0.1-1.1build2 [16.6 kB]
+Get:88 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libdc1394-25 amd64 2.2.6-4build1 [90.1 kB]
+Get:89 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libiec61883-0 amd64 1.2.0-6build1 [24.5 kB]
+Get:90 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libjack-jackd2-0 amd64 1.9.21~dfsg-3ubuntu3 [289 kB]
+Get:91 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libopenal-data all 1:1.23.1-4build1 [161 kB]
+Get:92 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libsndio7.0 amd64 1.9.0-0.3build3 [29.6 kB]
+Get:93 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libopenal1 amd64 1:1.23.1-4build1 [540 kB]
+Get:94 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libdecor-0-0 amd64 0.2.2-1build2 [16.5 kB]
+Get:95 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 libsdl2-2.0-0 amd64 2.30.0+dfsg-1ubuntu3.1 [686 kB]
+Get:96 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libxcb-shape0 amd64 1.15-1ubuntu2 [6100 B]
+Get:97 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libxv1 amd64 2:1.0.11-1.1build1 [10.7 kB]
+Get:98 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libavdevice60 amd64 7:6.1.1-3ubuntu5 [82.3 kB]
+Get:99 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 ffmpeg amd64 7:6.1.1-3ubuntu5 [1879 kB]
+Get:100 http://azure.archive.ubuntu.com/ubuntu noble-updates/universe amd64 gcc-12-cross-base-mipsen all 12.4.0-2ubuntu1~24.04cross8 [41.8 kB]
+Get:101 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 binutils-mipsel-linux-gnu amd64 2.42-2ubuntu1cross5 [3054 kB]
+Get:102 http://azure.archive.ubuntu.com/ubuntu noble-updates/universe amd64 gcc-14-cross-base-mipsen all 14.2.0-4ubuntu2~24.04cross1 [46.0 kB]
+Get:103 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libc6-mipsel-cross all 2.39-0ubuntu8cross2 [1117 kB]
+Get:104 http://azure.archive.ubuntu.com/ubuntu noble-updates/universe amd64 libgcc-s1-mipsel-cross all 14.2.0-4ubuntu2~24.04cross1 [59.7 kB]
+Get:105 http://azure.archive.ubuntu.com/ubuntu noble-updates/universe amd64 libgomp1-mipsel-cross all 14.2.0-4ubuntu2~24.04cross1 [140 kB]
+Get:106 http://azure.archive.ubuntu.com/ubuntu noble-updates/universe amd64 libatomic1-mipsel-cross all 14.2.0-4ubuntu2~24.04cross1 [7052 B]
+Get:107 http://azure.archive.ubuntu.com/ubuntu noble-updates/universe amd64 libgcc-12-dev-mipsel-cross all 12.4.0-2ubuntu1~24.04cross8 [315 kB]
+Get:108 http://azure.archive.ubuntu.com/ubuntu noble-updates/universe amd64 gcc-12-mipsel-linux-gnu amd64 12.4.0-2ubuntu1~24.04cross8 [17.7 MB]
+Get:109 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 gcc-mipsel-linux-gnu amd64 4:12.2.0-4 [1222 B]
+Get:110 http://azure.archive.ubuntu.com/ubuntu noble-updates/universe amd64 libigdgmm12 amd64 22.3.17+ds1-1ubuntu1 [145 kB]
+Get:111 http://azure.archive.ubuntu.com/ubuntu noble-updates/universe amd64 intel-media-va-driver amd64 24.1.0+dfsg1-1ubuntu0.2 [3163 kB]
+ERROR: The operation was canceled.

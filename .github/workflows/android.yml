@@ -489,6 +489,13 @@ jobs:
             fi
           fi
 
+      - name: Build Debug & AndroidTest APKs (with prebuilt 4-ABI libs)
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PusePrebuiltJniLibs=true --no-daemon
+          ls -lh app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+
       - name: Enable KVM group permissions
         run: |
           if [ -e /dev/kvm ]; then
@@ -497,7 +504,7 @@ jobs:
             sudo udevadm trigger --name-match=kvm || true
           fi
 
-      - name: Run connectedDebugAndroidTest on Android Emulator
+      - name: Run instrumentation tests on Android Emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 28
@@ -507,8 +514,75 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save
           script: |
-            chmod +x gradlew
-            ./gradlew :app:connectedDebugAndroidTest -PusePrebuiltJniLibs=true --no-daemon
+            bash -euo pipefail <<'EMULATOR_TEST_EOF'
+            mkdir -p app/build/reports/androidTests
+            LOG_FILE="app/build/reports/androidTests/instrument.log"
+
+            echo "Waiting for emulator boot & PackageManager readiness..."
+            adb wait-for-device
+            EMULATOR_READY=0
+            for i in $(seq 1 90); do
+              BOOT="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+              PM_OK="$(adb shell pm path android 2>/dev/null | tr -d '\r' || true)"
+              if [ "${BOOT}" = "1" ] && [ -n "${PM_OK}" ]; then
+                echo "Emulator ready after ${i} checks."
+                EMULATOR_READY=1
+                break
+              fi
+              sleep 2
+            done
+            if [ "${EMULATOR_READY}" -ne 1 ]; then
+              echo "ERROR: Emulator did not finish booting / PackageManager not ready." >&2
+              exit 1
+            fi
+
+            adb shell df -h /data /data/local/tmp || true
+            adb logcat -c || true
+
+            # Bypass ddmlib SplitApkInstaller streaming pipe (times out at 240s on large 4-ABI + SAMPLE.AVI APKs)
+            install_apk_reliable() {
+              local local_apk="$1"
+              local remote_name="$2"
+              local remote_path="/data/local/tmp/${remote_name}"
+              local attempt
+              for attempt in 1 2 3; do
+                echo "Installing ${local_apk} (attempt ${attempt}/3 via adb push + pm install)..."
+                adb shell rm -f "${remote_path}" || true
+                if adb push "${local_apk}" "${remote_path}" && \
+                   adb shell pm install -r -t -g "${remote_path}"; then
+                  adb shell rm -f "${remote_path}" || true
+                  return 0
+                fi
+                echo "Install attempt ${attempt} failed; retrying after 5s..."
+                adb shell rm -f "${remote_path}" || true
+                sleep 5
+              done
+              echo "ERROR: Failed to install ${local_apk} after 3 attempts." >&2
+              return 1
+            }
+
+            adb uninstall com.csj486.psxencoderandroidv1 >/dev/null 2>&1 || true
+            adb uninstall com.csj486.psxencoderandroidv1.test >/dev/null 2>&1 || true
+            install_apk_reliable "app/build/outputs/apk/debug/app-debug.apk" "app-debug.apk"
+            install_apk_reliable "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" "app-debug-androidTest.apk"
+
+            echo "Running instrumentation tests..."
+            set +e
+            adb shell am instrument -w -r \
+              com.csj486.psxencoderandroidv1.test/androidx.test.runner.AndroidJUnitRunner \
+              | tr -d '\r' | tee "${LOG_FILE}"
+            INST_RC=${PIPESTATUS[0]}
+            set -e
+
+            if [ "${INST_RC}" -ne 0 ] || \
+               grep -qE '^FAILURES!!!|Process crashed\.|^INSTRUMENTATION_STATUS_CODE: -(1|2)$|^INSTRUMENTATION_RESULT: shortMsg=' "${LOG_FILE}" || \
+               ! grep -qE '^OK \([1-9][0-9]* tests?\)' "${LOG_FILE}"; then
+              echo "ERROR: Instrumentation tests failed (rc=${INST_RC}). Capturing logcat tail..." >&2
+              adb logcat -d -t 500 > app/build/reports/androidTests/logcat_failure.txt || true
+              exit 1
+            fi
+            echo "Instrumentation tests passed!"
+            EMULATOR_TEST_EOF
 
       - name: Upload instrumentation reports
         if: always()

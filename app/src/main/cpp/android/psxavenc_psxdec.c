@@ -147,7 +147,7 @@ uint32_t psxdec_decode_ieee_extended(const uint8_t in[10]) {
 	return mant >> (31 - exp);
 }
 
-/* ---------------- MDEC BS v2 / v3 Decoder ---------------- */
+/* ---------------- MDEC BS v2 / v3 Decoder (Optimized) ---------------- */
 /* Tables match psxavenc-adp/psxavenc/mdec.c exactly. */
 
 static const uint8_t QUANT_DEC[64] = {
@@ -210,6 +210,27 @@ static const ac_entry_t AC_TABLE[] = {
 	{16, 0x001C,30,  1}, {16, 0x001D,29,  1}, {16, 0x001E,28,  1}, {16, 0x001F,27,  1}
 };
 
+/* Fast lookup for 2..8 bit AC codes (covers ~90% of AC symbols in O(1)). */
+static int16_t g_ac_lut8[256]; /* index = (bits << 8) | zeroes | (value<<...): packed idx+1 into AC_TABLE */
+static bool g_ac_lut_init = false;
+
+static void ensure_ac_lut(void) {
+	if (g_ac_lut_init) return;
+	memset(g_ac_lut8, 0, sizeof(g_ac_lut8));
+	const size_t n = sizeof(AC_TABLE) / sizeof(AC_TABLE[0]);
+	for (size_t i = 0; i < n; i++) {
+		if (AC_TABLE[i].bits <= 8) {
+			int shift = 8 - AC_TABLE[i].bits;
+			int base = (int)AC_TABLE[i].code << shift;
+			int count = 1 << shift;
+			for (int j = 0; j < count; j++) {
+				g_ac_lut8[base + j] = (int16_t)(i + 1);
+			}
+		}
+	}
+	g_ac_lut_init = true;
+}
+
 typedef struct {
 	const uint8_t *data;
 	size_t size;
@@ -218,7 +239,7 @@ typedef struct {
 	int bits_avail;
 } bs_reader_t;
 
-static void br_refill(bs_reader_t *br) {
+static inline void br_refill(bs_reader_t *br) {
 	while (br->bits_avail <= 16 && br->byte_pos + 1 < br->size) {
 		/* PSX MDEC bitstream reads 16-bit little-endian halfwords MSB-first. */
 		uint32_t hw = (uint32_t)br->data[br->byte_pos] | ((uint32_t)br->data[br->byte_pos + 1] << 8);
@@ -228,8 +249,7 @@ static void br_refill(bs_reader_t *br) {
 	}
 }
 
-static uint32_t br_peek(bs_reader_t *br, int n) {
-	br_refill(br);
+static inline uint32_t br_peek_norefill(const bs_reader_t *br, int n) {
 	if (n <= 0) return 0;
 	if (br->bits_avail < n) {
 		return (br->bitbuf << (n - br->bits_avail)) & ((1u << n) - 1u);
@@ -237,8 +257,12 @@ static uint32_t br_peek(bs_reader_t *br, int n) {
 	return (br->bitbuf >> (br->bits_avail - n)) & ((1u << n) - 1u);
 }
 
-static void br_skip(bs_reader_t *br, int n) {
+static inline uint32_t br_peek(bs_reader_t *br, int n) {
 	br_refill(br);
+	return br_peek_norefill(br, n);
+}
+
+static inline void br_skip_norefill(bs_reader_t *br, int n) {
 	if (n > br->bits_avail) {
 		br->bits_avail = 0;
 		br->bitbuf = 0;
@@ -248,41 +272,47 @@ static void br_skip(bs_reader_t *br, int n) {
 	}
 }
 
-static uint32_t br_read(bs_reader_t *br, int n) {
+static inline void br_skip(bs_reader_t *br, int n) {
+	br_refill(br);
+	br_skip_norefill(br, n);
+}
+
+static inline uint32_t br_read(bs_reader_t *br, int n) {
 	uint32_t v = br_peek(br, n);
-	br_skip(br, n);
+	br_skip_norefill(br, n);
 	return v;
 }
 
-static int16_t sign_extend_10(uint32_t v) {
+static inline int16_t sign_extend_10(uint32_t v) {
 	v &= 0x3FF;
 	return (v & 0x200) ? (int16_t)(v - 0x400) : (int16_t)v;
 }
 
 static int decode_dc_v3(bs_reader_t *br, bool is_luma) {
+	br_refill(br);
 	int dc_bits = 0;
 	if (is_luma) {
-		if (br_peek(br, 3) == 0x4) { br_skip(br, 3); return 0; }
+		if (br_peek_norefill(br, 3) == 0x4) { br_skip_norefill(br, 3); return 0; }
 		static const struct { uint8_t bits; uint8_t code; uint8_t sz; } ytab[] = {
 			{2, 0x0, 0}, {2, 0x1, 1}, {3, 0x5, 2}, {3, 0x6, 3},
 			{4, 0xE, 4}, {5, 0x1E, 5}, {6, 0x3E, 6}, {7, 0x7E, 7}
 		};
 		for (int i = 0; i < 8; i++) {
-			if (br_peek(br, ytab[i].bits) == ytab[i].code) {
-				br_skip(br, ytab[i].bits);
+			if (br_peek_norefill(br, ytab[i].bits) == ytab[i].code) {
+				br_skip_norefill(br, ytab[i].bits);
 				dc_bits = ytab[i].sz;
 				break;
 			}
 		}
 	} else {
-		if (br_peek(br, 2) == 0x0) { br_skip(br, 2); return 0; }
+		if (br_peek_norefill(br, 2) == 0x0) { br_skip_norefill(br, 2); return 0; }
 		static const struct { uint8_t bits; uint8_t code; uint8_t sz; } ctab[] = {
 			{2, 0x1, 0}, {2, 0x2, 1}, {3, 0x6, 2}, {4, 0xE, 3},
 			{5, 0x1E, 4}, {6, 0x3E, 5}, {7, 0x7E, 6}, {8, 0xFE, 7}
 		};
 		for (int i = 0; i < 8; i++) {
-			if (br_peek(br, ctab[i].bits) == ctab[i].code) {
-				br_skip(br, ctab[i].bits);
+			if (br_peek_norefill(br, ctab[i].bits) == ctab[i].code) {
+				br_skip_norefill(br, ctab[i].bits);
 				dc_bits = ctab[i].sz;
 				break;
 			}
@@ -295,24 +325,38 @@ static int decode_dc_v3(bs_reader_t *br, bool is_luma) {
 	return sign ? (int)mag + pos_offset : (int)mag - neg_offset;
 }
 
-static bool decode_ac_symbol(bs_reader_t *br, int *out_zeroes, int *out_val, bool *out_eob) {
+static inline bool decode_ac_symbol(bs_reader_t *br, int *out_zeroes, int *out_val, bool *out_eob) {
 	*out_eob = false;
-	if (br_peek(br, 2) == 0x2) {
-		br_skip(br, 2);
+	br_refill(br);
+	uint32_t top2 = br_peek_norefill(br, 2);
+	if (top2 == 0x2) {
+		br_skip_norefill(br, 2);
 		*out_eob = true;
 		return true;
 	}
-	if (br_peek(br, 6) == 0x1) {
-		br_skip(br, 6);
+	uint32_t top8 = br_peek_norefill(br, 8);
+	int16_t lut = g_ac_lut8[top8];
+	if (lut > 0) {
+		const ac_entry_t *e = &AC_TABLE[lut - 1];
+		br_skip_norefill(br, e->bits);
+		uint32_t sign = br_read(br, 1);
+		*out_zeroes = e->zeroes;
+		*out_val = sign ? -e->value : e->value;
+		return true;
+	}
+	if ((top8 >> 2) == 0x1) {
+		br_skip_norefill(br, 6);
 		uint32_t raw = br_read(br, 16);
 		*out_zeroes = (int)(raw >> 10);
 		*out_val = (int)sign_extend_10(raw & 0x3FF);
 		return true;
 	}
+	/* Remaining 10..16-bit Huffman codes */
+	br_refill(br);
 	const size_t n = sizeof(AC_TABLE) / sizeof(AC_TABLE[0]);
-	for (size_t i = 0; i < n; i++) {
-		if (br_peek(br, AC_TABLE[i].bits) == AC_TABLE[i].code) {
-			br_skip(br, AC_TABLE[i].bits);
+	for (size_t i = 23; i < n; i++) {
+		if (br_peek_norefill(br, AC_TABLE[i].bits) == AC_TABLE[i].code) {
+			br_skip_norefill(br, AC_TABLE[i].bits);
 			uint32_t sign = br_read(br, 1);
 			*out_zeroes = AC_TABLE[i].zeroes;
 			*out_val = sign ? -AC_TABLE[i].value : AC_TABLE[i].value;
@@ -336,28 +380,59 @@ static void ensure_idct_table(void) {
 	g_idct_init = true;
 }
 
-static void idct_8x8(const int32_t coeff[64], int16_t out[64]) {
-	ensure_idct_table();
+/* Fast sparse-aware separable 8x8 IDCT.
+ * Identical scaling to PSX MDEC orthonormal DCT divided by 8 (0.25/8 = 0.03125f). */
+static void idct_8x8_sparse(const int32_t coeff[64], int16_t out[64], uint8_t row_mask) {
+	/* Fast path: DC-only block (very common in PSX FMV flat/dark regions). */
+	if (row_mask == 0x01 &&
+	    (coeff[1] | coeff[2] | coeff[3] | coeff[4] | coeff[5] | coeff[6] | coeff[7]) == 0) {
+		int16_t dc_val = (int16_t)lrintf((float)coeff[0] * 0.015625f);
+		for (int i = 0; i < 64; i++) out[i] = dc_val;
+		return;
+	}
+
 	float tmp[64];
+	/* Pass 1: rows (skip completely zero rows!) */
 	for (int y = 0; y < 8; y++) {
-		for (int x = 0; x < 8; x++) {
-			float sum = 0.0f;
-			for (int u = 0; u < 8; u++) {
-				sum += (float)coeff[y * 8 + u] * g_idct_cos[u][x];
+		if (!((row_mask >> y) & 1)) {
+			memset(tmp + y * 8, 0, sizeof(float) * 8);
+			continue;
+		}
+		const int32_t *cr = coeff + y * 8;
+		int max_u = 7;
+		while (max_u > 0 && cr[max_u] == 0) max_u--;
+		if (max_u == 0) {
+			float dc = (float)cr[0] * g_idct_cos[0][0];
+			float *tr = tmp + y * 8;
+			tr[0] = tr[1] = tr[2] = tr[3] = tr[4] = tr[5] = tr[6] = tr[7] = dc;
+		} else {
+			for (int x = 0; x < 8; x++) {
+				float sum = 0.0f;
+				for (int u = 0; u <= max_u; u++) {
+					int32_t cv = cr[u];
+					if (cv != 0) sum += (float)cv * g_idct_cos[u][x];
+				}
+				tmp[y * 8 + x] = sum;
 			}
-			tmp[y * 8 + x] = sum;
 		}
 	}
+
+	/* Pass 2: columns (only sum over non-zero rows from row_mask!) */
+	int nz_rows[8];
+	int nz_cnt = 0;
+	for (int v = 0; v < 8; v++) {
+		if ((row_mask >> v) & 1) nz_rows[nz_cnt++] = v;
+	}
 	for (int y = 0; y < 8; y++) {
+		int16_t *dst = out + y * 8;
 		for (int x = 0; x < 8; x++) {
 			float sum = 0.0f;
-			for (int v = 0; v < 8; v++) {
+			for (int i = 0; i < nz_cnt; i++) {
+				int v = nz_rows[i];
 				sum += tmp[v * 8 + x] * g_idct_cos[v][y];
 			}
-			/* PSX MDEC / FFmpeg DCT coefficients are scaled 8x relative to the
-			 * orthonormal 2D DCT (dc * quant_dec[0] * 8), so divide by 8 here
-			 * (0.25f / 8.0f = 0.03125f). */
-			out[y * 8 + x] = (int16_t)lrintf(sum * 0.03125f);
+			int val = (int)(sum * 0.03125f + (sum >= 0.0f ? 0.5f : -0.5f));
+			dst[x] = (int16_t)val;
 		}
 	}
 }
@@ -369,12 +444,18 @@ bool psxdec_mdec_decode_bs_to_yuv420p(const uint8_t *bs_data, size_t bs_size,
                                       uint8_t *v_plane, int v_stride,
                                       int *out_bs_version,
                                       char *err_buf, size_t err_size) {
-	if (!bs_data || bs_size < 10 || width <= 0 || height <= 0 || (width % 16) != 0 || (height % 16) != 0) {
-		if (err_buf && err_size > 0) snprintf(err_buf, err_size, "Invalid BS frame or dimensions");
+	if (!bs_data || bs_size < 10 || !y_plane || !u_plane || !v_plane ||
+	    width <= 0 || height <= 0 || width > 1024 || height > 1024 ||
+	    (width % 16) != 0 || (height % 16) != 0) {
+		if (err_buf && err_size > 0) {
+			snprintf(err_buf, err_size, "Invalid BS frame or dimensions (%dx%d)", width, height);
+		}
 		return false;
 	}
 	if (bs_data[3] != 0x38) {
-		if (err_buf && err_size > 0) snprintf(err_buf, err_size, "Missing 0x3800 MDEC command header");
+		if (err_buf && err_size > 0) {
+			snprintf(err_buf, err_size, "Missing 0x3800 MDEC command header (got 0x%02X%02X)", bs_data[3], bs_data[2]);
+		}
 		return false;
 	}
 
@@ -383,10 +464,15 @@ bool psxdec_mdec_decode_bs_to_yuv420p(const uint8_t *bs_data, size_t bs_size,
 	if (out_bs_version) *out_bs_version = bs_ver;
 
 	if (bs_ver != 2 && bs_ver != 3) {
-		if (err_buf && err_size > 0) snprintf(err_buf, err_size, "Unsupported BS version: %d", bs_ver);
+		if (err_buf && err_size > 0) {
+			snprintf(err_buf, err_size, "Unsupported BS version v%d (only BS v2/v3 supported natively)", bs_ver);
+		}
 		return false;
 	}
 	if (quant_scale <= 0) quant_scale = 1;
+
+	ensure_idct_table();
+	ensure_ac_lut();
 
 	int32_t quant_table[64];
 	quant_table[0] = QUANT_DEC[0] * 8;
@@ -401,9 +487,9 @@ bool psxdec_mdec_decode_bs_to_yuv420p(const uint8_t *bs_data, size_t bs_size,
 
 	int mb_x = width / 16;
 	int mb_y = height / 16;
-	int16_t last_dc[3] = { 0, 0, 0 }; // Cr, Cb, Y
+	int16_t last_dc[3] = { 0, 0, 0 }; /* Cr, Cb, Y */
 
-	// Order in psxavenc-adp mdec.c: outer fx, inner fy, blocks: Cr, Cb, Y1, Y2, Y3, Y4
+	/* Order in psxavenc-adp mdec.c: outer fx, inner fy, blocks: Cr, Cb, Y1, Y2, Y3, Y4 */
 	for (int fx = 0; fx < mb_x; fx++) {
 		for (int fy = 0; fy < mb_y; fy++) {
 			for (int b = 0; b < 6; b++) {
@@ -422,6 +508,7 @@ bool psxdec_mdec_decode_bs_to_yuv420p(const uint8_t *bs_data, size_t bs_size,
 					dc = last_dc[idx];
 				}
 				coeff[0] = dc * quant_table[0];
+				uint8_t row_mask = 0x01;
 
 				int k = 1;
 				while (k < 64) {
@@ -435,20 +522,21 @@ bool psxdec_mdec_decode_bs_to_yuv420p(const uint8_t *bs_data, size_t bs_size,
 					if (k >= 64) break;
 					int ri = ZAGZIG[k];
 					coeff[ri] = val * quant_table[ri];
+					row_mask |= (uint8_t)(1u << (ri >> 3));
 					k++;
 				}
 
 				int16_t pixels[64];
-				idct_8x8(coeff, pixels);
+				idct_8x8_sparse(coeff, pixels, row_mask);
 
 				if (b == 0) {
-					// Cr -> V plane
+					/* Cr -> V plane */
 					for (int y = 0; y < 8; y++) {
 						uint8_t *dst = v_plane + (fy * 8 + y) * v_stride + (fx * 8);
 						for (int x = 0; x < 8; x++) dst[x] = clamp_u8(pixels[y * 8 + x] + 128);
 					}
 				} else if (b == 1) {
-					// Cb -> U plane
+					/* Cb -> U plane */
 					for (int y = 0; y < 8; y++) {
 						uint8_t *dst = u_plane + (fy * 8 + y) * u_stride + (fx * 8);
 						for (int x = 0; x < 8; x++) dst[x] = clamp_u8(pixels[y * 8 + x] + 128);

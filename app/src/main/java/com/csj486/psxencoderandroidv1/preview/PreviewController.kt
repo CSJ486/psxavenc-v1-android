@@ -86,10 +86,21 @@ class PreviewController(
     }
 
     fun setSurface(surface: Surface?) {
-        currentSurface = surface
+        val validSurface = if (surface != null && surface.isValid) surface else null
+        currentSurface = validSurface
         val h = handle
         if (h != 0L) {
-            NativePsxAvEnc.safeSetPreviewSurface(h, surface)
+            NativePsxAvEnc.safeSetPreviewSurface(h, validSurface)
+        }
+    }
+
+    fun reattachSurface() {
+        val h = handle
+        if (h == 0L) return
+        val surf = currentSurface?.takeIf { it.isValid }
+        NativePsxAvEnc.safeSetPreviewSurface(h, null)
+        if (surf != null) {
+            NativePsxAvEnc.safeSetPreviewSurface(h, surf)
         }
     }
 
@@ -401,6 +412,7 @@ class PreviewController(
             PreviewMediaInfo(
                 ok = j.optBoolean("ok", false),
                 error = j.optString("error", ""),
+                failureStage = j.optString("failureStage", ""),
                 fileName = j.optString("fileName", fallbackName).ifBlank { fallbackName },
                 formatName = j.optString("formatName", ""),
                 psxFormatId = j.optInt("psxFormat", -1),
@@ -437,11 +449,19 @@ class PreviewController(
         return try {
             val j = JSONObject(raw)
             val st = when (j.optString("state", "IDLE")) {
+                "OPENING_FILE" -> PreviewPlaybackState.OPENING_FILE
+                "DETECTING_STREAMS" -> PreviewPlaybackState.DETECTING_STREAMS
+                "INITIALIZING_DECODER" -> PreviewPlaybackState.INITIALIZING_DECODER
+                "WAITING_FOR_SURFACE" -> PreviewPlaybackState.WAITING_FOR_SURFACE
+                "READY" -> PreviewPlaybackState.READY
                 "OPENED" -> PreviewPlaybackState.OPENED
                 "PLAYING" -> PreviewPlaybackState.PLAYING
                 "PAUSED" -> PreviewPlaybackState.PAUSED
+                "RESUMING" -> PreviewPlaybackState.RESUMING
+                "BUFFERING" -> PreviewPlaybackState.BUFFERING
                 "STOPPED" -> PreviewPlaybackState.STOPPED
                 "COMPLETED" -> PreviewPlaybackState.COMPLETED
+                "SURFACE_LOST" -> PreviewPlaybackState.SURFACE_LOST
                 "ERROR" -> PreviewPlaybackState.ERROR
                 else -> PreviewPlaybackState.IDLE
             }
@@ -449,11 +469,19 @@ class PreviewController(
                 state = st,
                 positionMs = j.optLong("positionMs", 0L),
                 durationMs = j.optLong("durationMs", 0L),
+                playbackClockMs = j.optLong("playbackClockMs", j.optLong("positionMs", 0L)),
                 measuredFps = j.optDouble("measuredFps", 0.0),
+                sourceFps = j.optDouble("sourceFps", 0.0),
+                decodedFps = j.optDouble("decodedFps", 0.0),
+                presentedFps = j.optDouble("presentedFps", j.optDouble("measuredFps", 0.0)),
                 framesDecoded = j.optLong("framesDecoded", 0L),
                 framesRendered = j.optLong("framesRendered", 0L),
                 framesDropped = j.optLong("framesDropped", 0L),
                 decoderErrors = j.optLong("decoderErrors", 0L),
+                decodeTimeMs = j.optDouble("decodeTimeMs", 0.0),
+                renderTimeMs = j.optDouble("renderTimeMs", 0.0),
+                avgFrameTimeMs = j.optDouble("avgFrameTimeMs", 0.0),
+                maxFrameTimeMs = j.optDouble("maxFrameTimeMs", 0.0),
                 audioUnderruns = underruns,
                 videoPacketQueue = j.optInt("videoPacketQueue", 0),
                 videoFrameQueue = j.optInt("videoFrameQueue", 0),
@@ -461,7 +489,14 @@ class PreviewController(
                 audioBufferCap = j.optInt("audioBufferCap", 0),
                 initTimeMs = j.optDouble("initTimeMs", 0.0),
                 rssBytes = j.optLong("rssBytes", 0L),
-                surfaceLost = j.optBoolean("surfaceLost", false)
+                surfaceLost = j.optBoolean("surfaceLost", false),
+                surfaceAttached = j.optBoolean("surfaceAttached", false),
+                surfaceStatus = j.optString("surfaceStatus", "NONE"),
+                eglStatus = j.optString("eglStatus", "UNINIT"),
+                decoderStatus = j.optString("decoderStatus", "IDLE"),
+                glRenderer = j.optString("glRenderer", "unknown"),
+                failureStage = j.optString("failureStage", ""),
+                lastError = j.optString("lastError", "")
             )
         } catch (_: Throwable) {
             PreviewStats()

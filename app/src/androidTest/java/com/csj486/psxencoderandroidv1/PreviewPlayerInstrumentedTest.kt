@@ -1,9 +1,11 @@
 package com.csj486.psxencoderandroidv1
 
 import android.content.Context
+import android.graphics.PixelFormat
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.ImageReader
 import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.EGLContext
@@ -22,6 +24,7 @@ import com.csj486.psxencoderandroidv1.data.SelfTestGenerator
 import com.csj486.psxencoderandroidv1.nativebridge.NativePsxAvEnc
 import com.csj486.psxencoderandroidv1.preview.PreviewController
 import com.csj486.psxencoderandroidv1.preview.PreviewManualConfig
+import com.csj486.psxencoderandroidv1.preview.PreviewPlaybackState
 import com.csj486.psxencoderandroidv1.preview.PreviewScaleMode
 import com.csj486.psxencoderandroidv1.preview.PreviewSettings
 import org.json.JSONObject
@@ -462,12 +465,21 @@ class PreviewPlayerInstrumentedTest {
             // 4. Poll statistics
             Thread.sleep(100)
             val stats = controller.pollStats()
-            Log.i(tag, "Preview playback stats: state=${stats.state}, pos=${stats.positionMs}ms, fps=${stats.measuredFps}")
+            Log.i(
+                tag,
+                "Preview playback stats: state=${stats.state}, pos=${stats.positionMs}ms, " +
+                    "srcFps=${stats.sourceFps}, decFps=${stats.decodedFps}, presFps=${stats.presentedFps}, " +
+                    "decMs=${stats.decodeTimeMs}, renMs=${stats.renderTimeMs}, dropped=${stats.framesDropped}, " +
+                    "surface=${stats.surfaceStatus}, egl=${stats.eglStatus}, dec=${stats.decoderStatus}, " +
+                    "renderer=${stats.glRenderer}"
+            )
             assertTrue(
-                "State must be PLAYING, OPENED, or COMPLETED",
-                stats.state == com.csj486.psxencoderandroidv1.preview.PreviewPlaybackState.PLAYING ||
-                    stats.state == com.csj486.psxencoderandroidv1.preview.PreviewPlaybackState.OPENED ||
-                    stats.state == com.csj486.psxencoderandroidv1.preview.PreviewPlaybackState.COMPLETED
+                "State must be READY, PLAYING, OPENED, WAITING_FOR_SURFACE, or COMPLETED (was ${stats.state})",
+                stats.state == PreviewPlaybackState.READY ||
+                    stats.state == PreviewPlaybackState.PLAYING ||
+                    stats.state == PreviewPlaybackState.OPENED ||
+                    stats.state == PreviewPlaybackState.WAITING_FOR_SURFACE ||
+                    stats.state == PreviewPlaybackState.COMPLETED
             )
 
             // 5. Pause, resume, stop
@@ -519,6 +531,232 @@ class PreviewPlayerInstrumentedTest {
             strFile.delete()
             wavFile.delete()
             adpFile.delete()
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. Synthetic FOREST.STR-equivalent STRCD Regression & Negative BS Tests
+    //    NOTE: Uses a synthetic fixture generated via SelfTestGenerator — NOT
+    //    the user's original FOREST.STR asset.
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun previewSyntheticForestEquivalentStrcdRegressionAndNegativeBsTest() {
+        if (!NativePsxAvEnc.isLoaded) {
+            Log.w(tag, "Skipping native regression test: libpsxavenc.so not loaded.")
+            return
+        }
+
+        val controller = PreviewController(
+            context = context(),
+            onNoisyOrFocusLoss = {},
+            onFocusGainResume = {},
+            onLog = { msg -> Log.d(tag, "[RegressionLog] $msg") }
+        )
+
+        val dir = context().cacheDir
+        val y4mFile = File(dir, "it_forest_synth_${System.nanoTime()}.y4m")
+        val strFile = File(dir, "FOREST_synth_${System.nanoTime()}.str")
+        val badBsFile = File(dir, "it_bad_bs9_${System.nanoTime()}.str")
+        val corruptFile = File(dir, "it_corrupt_${System.nanoTime()}.str")
+        var reader: ImageReader? = null
+
+        try {
+            // 4A. Corrupt tiny file must fail cleanly without crashing
+            corruptFile.writeBytes(byteArrayOf(0x00, 0xFF.toByte(), 0x12, 0x34, 0x56, 0x78))
+            val corruptInfo = ParcelFileDescriptor.open(corruptFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                controller.openFd(pfd.fd, corruptFile.name, PreviewManualConfig())
+            }
+            assertFalse("Corrupt file should be rejected", corruptInfo.ok)
+            assertTrue("Corrupt file should report an error message", corruptInfo.error.isNotBlank())
+
+            // 4B. Synthetic STRCD sector with unsupported BS version 9 must reject cleanly
+            val sector = ByteArray(2352)
+            // Mode 2 CD sync pattern
+            sector[0] = 0x00
+            for (i in 1..10) sector[i] = 0xFF.toByte()
+            sector[11] = 0x00
+            // Subheader at offset 16 (file=1, ch=1, submode=0x62 VIDEO|EOR, coding=0)
+            sector[16] = 0x01; sector[17] = 0x01; sector[18] = 0x62; sector[19] = 0x00
+            sector[20] = 0x01; sector[21] = 0x01; sector[22] = 0x62; sector[23] = 0x00
+            // STR video chunk header at payload offset 24
+            val p = 24
+            sector[p + 0] = 0x60; sector[p + 1] = 0x01 // magic 0x0160
+            sector[p + 2] = 0x01; sector[p + 3] = 0x80.toByte() // type 0x8001
+            sector[p + 4] = 0x00; sector[p + 5] = 0x00 // chunk index 0
+            sector[p + 6] = 0x01; sector[p + 7] = 0x00 // chunk count 1
+            sector[p + 8] = 0x01; sector[p + 9] = 0x00 // frame_no = 1
+            sector[p + 12] = 0x20; sector[p + 13] = 0x00 // bytes used
+            sector[p + 16] = 0x40; sector[p + 17] = 0x01 // width 320
+            sector[p + 18] = 0xF0.toByte(); sector[p + 19] = 0x00 // height 240
+            // Mirror BS header with unsupported version 9 (offset +22..+23)
+            sector[p + 20] = 0x08; sector[p + 21] = 0x00
+            sector[p + 22] = 0x00; sector[p + 23] = 0x38
+            sector[p + 24] = 0x02; sector[p + 25] = 0x00
+            sector[p + 26] = 0x09; sector[p + 27] = 0x00 // unsupported bs_ver = 9
+            // Payload BS header at +32
+            sector[p + 32] = 0x08; sector[p + 33] = 0x00
+            sector[p + 34] = 0x00; sector[p + 35] = 0x38
+            sector[p + 36] = 0x02; sector[p + 37] = 0x00
+            sector[p + 38] = 0x09; sector[p + 39] = 0x00
+            badBsFile.writeBytes(sector)
+
+            val badBsInfo = ParcelFileDescriptor.open(badBsFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                controller.openFd(pfd.fd, badBsFile.name, PreviewManualConfig())
+            }
+            if (badBsInfo.ok) {
+                // If demuxer opens header, playback must report a decoder/BS error rather than silent black screen
+                val started = controller.start(badBsInfo, PreviewSettings(), 1.0f, false)
+                if (started) {
+                    Thread.sleep(150)
+                    val badStats = controller.pollStats()
+                    Log.i(tag, "BS v9 stats: state=${badStats.state}, stage=${badStats.failureStage}, err=${badStats.lastError}")
+                    assertTrue(
+                        "Expected ERROR or error message for unsupported BS v9",
+                        badStats.state == PreviewPlaybackState.ERROR ||
+                            badStats.failureStage.contains("BS", ignoreCase = true) ||
+                            badStats.decoderErrors > 0 ||
+                            badStats.lastError.isNotBlank()
+                    )
+                    controller.stop()
+                }
+            } else {
+                Log.i(tag, "BS v9 rejected on open: stage=${badBsInfo.failureStage}, err=${badBsInfo.error}")
+                assertTrue(badBsInfo.error.isNotBlank())
+            }
+
+            // 4C. Synthetic FOREST-equivalent 320x240 @ 24fps STRCD playback check
+            SelfTestGenerator.generateMovingPatternY4m(y4mFile, width = 320, height = 240, frameCount = 24, fpsNum = 24, fpsDen = 1)
+            val encRes = ParcelFileDescriptor.open(y4mFile, ParcelFileDescriptor.MODE_READ_ONLY).use { inPfd ->
+                ParcelFileDescriptor.open(
+                    strFile,
+                    ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE
+                ).use { outPfd ->
+                    NativePsxAvEnc.safeEncodeFd(
+                        inPfd.fd, outPfd.fd, y4mFile.name,
+                        EncodeOptions(format = PsxFormat.STRCD, width = 320, height = 240, fpsNum = 24, fpsDen = 1, cdSpeed = 2),
+                        strFile.name, null
+                    )
+                }
+            }
+            assertTrue("Synthetic STRCD encode failed: ${encRes.message}", encRes.isOk)
+
+            val strInfo = ParcelFileDescriptor.open(strFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                controller.openFd(pfd.fd, strFile.name, PreviewManualConfig())
+            }
+            assertTrue("Synthetic FOREST-equivalent STRCD open failed: ${strInfo.error}", strInfo.ok)
+            assertEquals(320, strInfo.width)
+            assertEquals(240, strInfo.height)
+
+            reader = ImageReader.newInstance(320, 240, PixelFormat.RGBA_8888, 2)
+            controller.setSurface(reader.surface)
+
+            assertTrue(
+                "Expected synthetic STRCD playback to start",
+                controller.start(strInfo, PreviewSettings(scaleMode = PreviewScaleMode.FIT), 1.0f, false)
+            )
+            Thread.sleep(350)
+            val stats = controller.pollStats()
+            Log.i(
+                tag,
+                "Synthetic FOREST_synth.STR stats: state=${stats.state}, pos=${stats.positionMs}ms, " +
+                    "framesDec=${stats.framesDecoded}, framesRen=${stats.framesRendered}, dropped=${stats.framesDropped}, " +
+                    "srcFps=${stats.sourceFps}, decFps=${stats.decodedFps}, presFps=${stats.presentedFps}, " +
+                    "avgFrameMs=${stats.avgFrameTimeMs}, maxFrameMs=${stats.maxFrameTimeMs}, " +
+                    "surface=${stats.surfaceStatus}, egl=${stats.eglStatus}, renderer=${stats.glRenderer}, err=${stats.lastError}"
+            )
+            assertTrue("Expected at least 1 decoded frame on synthetic 320x240 STRCD", stats.framesDecoded > 0)
+            controller.pause()
+            controller.resume(strInfo.hasAudio)
+            Thread.sleep(100)
+            controller.stop()
+        } finally {
+            controller.setSurface(null)
+            reader?.close()
+            controller.release()
+            y4mFile.delete()
+            strFile.delete()
+            badBsFile.delete()
+            corruptFile.delete()
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. Surface Detach / Reattach Stress Loop (5 cycles)
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun previewSurfaceDetachAndReattachStressLifecycle() {
+        if (!NativePsxAvEnc.isLoaded) {
+            Log.w(tag, "Skipping surface stress test: libpsxavenc.so not loaded.")
+            return
+        }
+
+        val controller = PreviewController(
+            context = context(),
+            onNoisyOrFocusLoss = {},
+            onFocusGainResume = {},
+            onLog = { msg -> Log.d(tag, "[SurfaceStress] $msg") }
+        )
+
+        val dir = context().cacheDir
+        val y4mFile = File(dir, "it_surf_stress_${System.nanoTime()}.y4m")
+        val strFile = File(dir, "it_surf_stress_${System.nanoTime()}.str")
+        val readers = mutableListOf<ImageReader>()
+
+        try {
+            SelfTestGenerator.generateMovingPatternY4m(y4mFile, width = 160, height = 128, frameCount = 30, fpsNum = 24, fpsDen = 1)
+            val encRes = ParcelFileDescriptor.open(y4mFile, ParcelFileDescriptor.MODE_READ_ONLY).use { inPfd ->
+                ParcelFileDescriptor.open(
+                    strFile,
+                    ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE
+                ).use { outPfd ->
+                    NativePsxAvEnc.safeEncodeFd(
+                        inPfd.fd, outPfd.fd, y4mFile.name,
+                        EncodeOptions(format = PsxFormat.STRCD, width = 160, height = 128, fpsNum = 24, fpsDen = 1, cdSpeed = 2),
+                        strFile.name, null
+                    )
+                }
+            }
+            assertTrue("Encode failed: ${encRes.message}", encRes.isOk)
+
+            val strInfo = ParcelFileDescriptor.open(strFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                controller.openFd(pfd.fd, strFile.name, PreviewManualConfig())
+            }
+            assertTrue("Open failed: ${strInfo.error}", strInfo.ok)
+
+            val firstReader = ImageReader.newInstance(160, 128, PixelFormat.RGBA_8888, 2)
+            readers.add(firstReader)
+            controller.setSurface(firstReader.surface)
+            assertTrue(controller.start(strInfo, PreviewSettings(), 1.0f, true))
+
+            for (cycle in 1..5) {
+                Thread.sleep(60)
+                controller.setSurface(null)
+                Thread.sleep(50)
+                val lostStats = controller.pollStats()
+                Log.i(tag, "Stress cycle $cycle detach: state=${lostStats.state}, surfaceLost=${lostStats.surfaceLost}, status=${lostStats.surfaceStatus}")
+
+                val nextReader = ImageReader.newInstance(160, 128, PixelFormat.RGBA_8888, 2)
+                readers.add(nextReader)
+                controller.setSurface(nextReader.surface)
+                controller.reattachSurface()
+                Thread.sleep(80)
+                val backStats = controller.pollStats()
+                Log.i(tag, "Stress cycle $cycle reattach: state=${backStats.state}, surfaceLost=${backStats.surfaceLost}, egl=${backStats.eglStatus}, dec=${backStats.framesDecoded}, ren=${backStats.framesRendered}")
+                assertFalse("surfaceLost should clear after reattaching valid surface (cycle $cycle)", backStats.surfaceLost)
+                assertTrue(
+                    "Player must not enter ERROR after surface recreation (cycle $cycle): ${backStats.lastError}",
+                    backStats.state != PreviewPlaybackState.ERROR
+                )
+            }
+            controller.stop()
+        } finally {
+            controller.setSurface(null)
+            readers.forEach { it.close() }
+            controller.release()
+            y4mFile.delete()
+            strFile.delete()
         }
     }
 }

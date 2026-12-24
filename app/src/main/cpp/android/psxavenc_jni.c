@@ -351,7 +351,7 @@ static jstring jni_open_preview(JNIEnv *env, jclass clazz,
 	opts.manual_sbs_align = manualSbsAlign;
 
 	(void)psx_preview_open_fd(p, fd, hint[0] ? hint : "media", &opts);
-	char json[2048];
+	char json[3072];
 	psx_preview_get_info_json(p, json, sizeof(json));
 	return (*env)->NewStringUTF(env, json);
 }
@@ -362,7 +362,7 @@ static jstring jni_get_preview_info(JNIEnv *env, jclass clazz, jlong handle) {
 	if (!p) {
 		return (*env)->NewStringUTF(env, "{\"ok\":false,\"error\":\"Preview handle is null\"}");
 	}
-	char json[2048];
+	char json[3072];
 	psx_preview_get_info_json(p, json, sizeof(json));
 	return (*env)->NewStringUTF(env, json);
 }
@@ -408,7 +408,7 @@ static jstring jni_get_preview_statistics(JNIEnv *env, jclass clazz, jlong handl
 	if (!p) {
 		return (*env)->NewStringUTF(env, "{\"state\":\"IDLE\"}");
 	}
-	char json[1024];
+	char json[2048];
 	psx_preview_get_stats_json(p, json, sizeof(json));
 	return (*env)->NewStringUTF(env, json);
 }

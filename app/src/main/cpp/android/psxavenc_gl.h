@@ -21,11 +21,14 @@ psx_gl_renderer_t *psx_gl_create(void);
 void psx_gl_destroy(psx_gl_renderer_t *r);
 
 /* Attaches or detaches (window == NULL) an ANativeWindow.
- * Caller retains ownership of window; renderer calls acquire/release internally. */
+ * Caller retains ownership of window; renderer calls acquire/release internally.
+ * Always pass an incrementing generation number when a Surface is recreated so
+ * recycled ANativeWindow* addresses still rebuild the EGLSurface cleanly. */
 bool psx_gl_set_window(psx_gl_renderer_t *r, ANativeWindow *window);
+bool psx_gl_set_window_gen(psx_gl_renderer_t *r, ANativeWindow *window, uint64_t surface_gen);
 
 /* Uploads and presents a planar YUV420P frame using reusable GL_LUMINANCE textures
- * and full-range BT.601 YCbCr->RGB shader conversion. */
+ * and full-range/limited-range BT.601 YCbCr->RGB shader conversion. */
 bool psx_gl_render_yuv420p(psx_gl_renderer_t *r,
                            const uint8_t *y, int y_stride,
                            const uint8_t *u, int u_stride,
@@ -38,6 +41,11 @@ bool psx_gl_render_yuv420p(psx_gl_renderer_t *r,
 void psx_gl_clear(psx_gl_renderer_t *r);
 int psx_gl_get_surface_width(const psx_gl_renderer_t *r);
 int psx_gl_get_surface_height(const psx_gl_renderer_t *r);
+bool psx_gl_is_ready(const psx_gl_renderer_t *r);
+const char *psx_gl_get_surface_status(const psx_gl_renderer_t *r);
+const char *psx_gl_get_egl_status(const psx_gl_renderer_t *r);
+const char *psx_gl_get_renderer_name(const psx_gl_renderer_t *r);
+const char *psx_gl_get_last_error(const psx_gl_renderer_t *r);
 
 #ifdef __cplusplus
 }

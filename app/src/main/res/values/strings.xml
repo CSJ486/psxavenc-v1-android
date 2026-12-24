@@ -66,6 +66,9 @@
     <string name="preview_generic_error">Unable to open or decode this file.</string>
     <string name="preview_audio_only_desc">Audio-only media preview</string>
     <string name="preview_surface_lost">Video surface lost — waiting to reattach…</string>
+    <string name="preview_surface_waiting">Waiting for video surface…</string>
+    <string name="preview_surface_reattach">Retry Surface</string>
+    <string name="preview_surface_egl_error">Surface/EGL error — tap Retry Surface to reinitialize.</string>
     <string name="preview_not_seekable">Non-seekable</string>
     <string name="preview_play_desc">Play</string>
     <string name="preview_pause_desc">Pause</string>

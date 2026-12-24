@@ -436,4 +436,85 @@ class PreviewTest {
         assertEquals(1, repeatClicks)
         assertEquals("01:05", formatPreviewTimeMs(65_000L))
     }
+
+    @Test
+    fun `PreviewVideoViewport shows retry surface button when surface lost`() {
+        val videoInfo = PreviewMediaInfo(
+            ok = true,
+            fileName = "FOREST_synth.STR",
+            formatName = "PSX STRCD",
+            psxFormatId = PsxFormat.STRCD.id,
+            fileSize = 3_920_000L,
+            hasVideo = true,
+            hasAudio = true,
+            videoCodec = "MDEC (BS v2)",
+            audioCodec = "XA-ADPCM",
+            width = 320,
+            height = 240,
+            fpsNum = 15,
+            fpsDen = 1,
+            bsVersion = 2,
+            durationMs = 11_000L,
+            isSeekable = true
+        )
+        val state = PreviewUiState(
+            nativeLoaded = true,
+            playbackState = PreviewPlaybackState.SURFACE_LOST,
+            mediaInfo = videoInfo,
+            stats = PreviewStats(
+                state = PreviewPlaybackState.SURFACE_LOST,
+                surfaceLost = true,
+                surfaceAttached = false,
+                surfaceStatus = "LOST",
+                eglStatus = "NO_SURFACE",
+                sourceFps = 15.0,
+                decodedFps = 15.0,
+                presentedFps = 14.8,
+                decodeTimeMs = 4.2,
+                renderTimeMs = 1.9,
+                glRenderer = "Adreno"
+            ),
+            showDiagnosticsPanel = true
+        )
+
+        var retryClicks = 0
+        composeRule.setContent {
+            PsxAboutTheme(darkTheme = true, dynamicColor = false) {
+                PreviewScreenContent(
+                    state = state,
+                    onSurfaceChanged = {},
+                    onPickSingleFile = {},
+                    onPickMultipleFiles = {},
+                    onTogglePlayPause = {},
+                    onStop = {},
+                    onSeekTo = {},
+                    onSkipRelative = {},
+                    onPrevious = {},
+                    onNext = {},
+                    onVolumeChange = {},
+                    onToggleMute = {},
+                    onSetFullScreen = {},
+                    onToggleOverlay = {},
+                    onShowPlaylist = {},
+                    onPlayPlaylistItem = {},
+                    onMovePlaylistItem = { _, _ -> },
+                    onRemovePlaylistItem = {},
+                    onCycleRepeat = {},
+                    onToggleShuffle = {},
+                    onShowSettings = {},
+                    onSaveSettings = {},
+                    onShowManualConfig = {},
+                    onApplyManualConfig = {},
+                    onShowDiagnostics = {},
+                    onCompletionShown = {},
+                    onRetrySurface = { retryClicks++ }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("preview_surface_banner", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("preview_retry_surface_button").performClick()
+        assertEquals(1, retryClicks)
+        composeRule.onNodeWithTag("preview_diagnostics_card").performScrollTo().assertIsDisplayed()
+    }
 }

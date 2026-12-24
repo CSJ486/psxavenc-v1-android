@@ -46,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,7 +105,8 @@ fun PreviewScreen(
             onShowManualConfig = viewModel::setShowManualConfigDialog,
             onApplyManualConfig = viewModel::applyManualConfigAndReopen,
             onShowDiagnostics = viewModel::setShowDiagnosticsPanel,
-            onCompletionShown = viewModel::clearCompletionMessage
+            onCompletionShown = viewModel::clearCompletionMessage,
+            onRetrySurface = viewModel::retrySurface
         )
     }
 }
@@ -137,7 +139,8 @@ fun PreviewScreenContent(
     onShowManualConfig: (Boolean) -> Unit,
     onApplyManualConfig: (PreviewManualConfig) -> Unit,
     onShowDiagnostics: (Boolean) -> Unit,
-    onCompletionShown: () -> Unit
+    onCompletionShown: () -> Unit,
+    onRetrySurface: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -177,6 +180,24 @@ fun PreviewScreenContent(
         }
     }
 
+    val latestSurfaceChanged by rememberUpdatedState(onSurfaceChanged)
+    val latestPickSingleFile by rememberUpdatedState(onPickSingleFile)
+    val latestToggleOverlay by rememberUpdatedState(onToggleOverlay)
+    val latestRetrySurface by rememberUpdatedState(onRetrySurface)
+
+    val movableViewport = remember {
+        androidx.compose.runtime.movableContentOf<PreviewUiState, Modifier> { curState, mod ->
+            PreviewVideoViewport(
+                state = curState,
+                onSurfaceChanged = { latestSurfaceChanged(it) },
+                onOpenFile = { latestPickSingleFile() },
+                onToggleOverlay = { latestToggleOverlay() },
+                onRetrySurface = { latestRetrySurface() },
+                modifier = mod
+            )
+        }
+    }
+
     if (state.isFullScreen) {
         Box(
             modifier = Modifier
@@ -184,13 +205,7 @@ fun PreviewScreenContent(
                 .background(Color.Black)
                 .testTag("preview_fullscreen_container")
         ) {
-            PreviewVideoViewport(
-                state = state,
-                onSurfaceChanged = onSurfaceChanged,
-                onOpenFile = onPickSingleFile,
-                onToggleOverlay = onToggleOverlay,
-                modifier = Modifier.fillMaxSize()
-            )
+            movableViewport(state, Modifier.fillMaxSize())
             AnimatedVisibility(
                 visible = state.showControlsOverlay,
                 enter = fadeIn(),
@@ -307,13 +322,7 @@ fun PreviewScreenContent(
                                 .fillMaxHeight(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            PreviewVideoViewport(
-                                state = state,
-                                onSurfaceChanged = onSurfaceChanged,
-                                onOpenFile = onPickSingleFile,
-                                onToggleOverlay = onToggleOverlay,
-                                modifier = Modifier.weight(1f)
-                            )
+                            movableViewport(state, Modifier.weight(1f))
                             PreviewTransportControls(
                                 state = state,
                                 onTogglePlayPause = onTogglePlayPause,
@@ -353,12 +362,7 @@ fun PreviewScreenContent(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         StatusStrip(state)
-                        PreviewVideoViewport(
-                            state = state,
-                            onSurfaceChanged = onSurfaceChanged,
-                            onOpenFile = onPickSingleFile,
-                            onToggleOverlay = onToggleOverlay
-                        )
+                        movableViewport(state, Modifier)
                         PreviewTransportControls(
                             state = state,
                             onTogglePlayPause = onTogglePlayPause,
@@ -430,7 +434,7 @@ private fun StatusStrip(state: PreviewUiState) {
                 modifier = Modifier.padding(10.dp)
             )
         }
-    } else if (state.statusBanner != null && state.playbackState != PreviewPlaybackState.LOADING) {
+    } else if (state.statusBanner != null && !state.playbackState.isLoading) {
         Surface(
             color = MaterialTheme.colorScheme.secondaryContainer,
             shape = MaterialTheme.shapes.small,

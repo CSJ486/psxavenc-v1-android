@@ -36,6 +36,26 @@ static uint32_t pv_be32(const uint8_t *p) {
 	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
 }
 
+const char *pv_state_name(pv_state_t st) {
+	switch (st) {
+		case PV_STATE_IDLE: return "IDLE";
+		case PV_STATE_OPENING_FILE: return "OPENING_FILE";
+		case PV_STATE_DETECTING_STREAMS: return "DETECTING_STREAMS";
+		case PV_STATE_INITIALIZING_DECODER: return "INITIALIZING_DECODER";
+		case PV_STATE_WAITING_FOR_SURFACE: return "WAITING_FOR_SURFACE";
+		case PV_STATE_READY: return "READY";
+		case PV_STATE_PLAYING: return "PLAYING";
+		case PV_STATE_PAUSED: return "PAUSED";
+		case PV_STATE_RESUMING: return "RESUMING";
+		case PV_STATE_BUFFERING: return "BUFFERING";
+		case PV_STATE_COMPLETED: return "COMPLETED";
+		case PV_STATE_ERROR: return "ERROR";
+		case PV_STATE_STOPPED: return "STOPPED";
+		case PV_STATE_SURFACE_LOST: return "SURFACE_LOST";
+		default: return "IDLE";
+	}
+}
+
 double pv_monotonic_sec(void) {
 	struct timespec ts;
 	if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) {
@@ -73,6 +93,15 @@ void pv_json_escape(const char *src, char *dst, size_t dst_size) {
 	dst[o] = '\0';
 }
 
+static void pv_set_failure_locked(psx_preview_t *p, const char *stage, const char *msg) {
+	if (stage && stage[0]) {
+		snprintf(p->failure_stage, sizeof(p->failure_stage), "%s", stage);
+	}
+	if (msg && msg[0]) {
+		snprintf(p->error_msg, sizeof(p->error_msg), "%s", msg);
+	}
+}
+
 bool pv_ensure_vframe_buf(pv_vframe_t *vf, int w, int h) {
 	if (!vf || w <= 0 || h <= 0) return false;
 	if (vf->width == w && vf->height == h && vf->y && vf->u && vf->v) return true;
@@ -94,6 +123,27 @@ bool pv_ensure_vframe_buf(pv_vframe_t *vf, int w, int h) {
 	vf->v_stride = w / 2;
 	vf->width = w;
 	vf->height = h;
+	return true;
+}
+
+static bool pv_copy_vframe(pv_vframe_t *dst, const pv_vframe_t *src) {
+	if (!dst || !src || !src->y || !src->u || !src->v || src->width <= 0 || src->height <= 0) {
+		return false;
+	}
+	if (!pv_ensure_vframe_buf(dst, src->width, src->height)) return false;
+	for (int r = 0; r < src->height; r++) {
+		memcpy(dst->y + (size_t)r * (size_t)dst->y_stride,
+		       src->y + (size_t)r * (size_t)src->y_stride, (size_t)src->width);
+	}
+	int cw = src->width / 2, ch = src->height / 2;
+	for (int r = 0; r < ch; r++) {
+		memcpy(dst->u + (size_t)r * (size_t)dst->u_stride,
+		       src->u + (size_t)r * (size_t)src->u_stride, (size_t)cw);
+		memcpy(dst->v + (size_t)r * (size_t)dst->v_stride,
+		       src->v + (size_t)r * (size_t)src->v_stride, (size_t)cw);
+	}
+	dst->pts_ms = src->pts_ms;
+	dst->full_range = src->full_range;
 	return true;
 }
 
@@ -170,7 +220,10 @@ int pv_vpkt_push_locked(psx_preview_t *p, const uint8_t *data, size_t len, int64
 }
 
 static int64_t get_playback_clock_ms_locked(psx_preview_t *p) {
-	if (p->state == PV_STATE_PAUSED || p->state == PV_STATE_STOPPED || p->state == PV_STATE_OPENED) {
+	if (p->state == PV_STATE_PAUSED || p->state == PV_STATE_STOPPED ||
+	    p->state == PV_STATE_READY || p->state == PV_STATE_WAITING_FOR_SURFACE ||
+	    p->state == PV_STATE_SURFACE_LOST || p->state == PV_STATE_IDLE ||
+	    p->state == PV_STATE_ERROR) {
 		return p->current_pos_ms;
 	}
 	if (p->has_video && !p->audio_only && !p->first_vframe_rendered) {
@@ -181,9 +234,7 @@ static int64_t get_playback_clock_ms_locked(psx_preview_t *p) {
 	int64_t mono_ms = p->clock_base_ms + (int64_t)(elapsed * 1000.0);
 	if (p->has_audio && p->sample_rate > 0 && p->audio_frames_played > 0) {
 		int64_t audio_ms = (p->audio_frames_played * 1000LL) / (int64_t)p->sample_rate;
-		/* AudioTrack prefills its internal buffer immediately on start/seek, pushing
-		 * audio_frames_played 200-1000 ms ahead of audible output. Clamp against
-		 * monotonic elapsed time so video never drops or freezes at startup. */
+		/* Clamp AudioTrack prefill lead so startup/seek never freezes or drops frames. */
 		if (audio_ms > mono_ms + 120) {
 			return mono_ms;
 		}
@@ -203,8 +254,6 @@ static void psx_demux_loop(psx_preview_t *p) {
 
 	int fmt = p->psx_format;
 	lseek(p->fd, (off_t)p->data_offset, SEEK_SET);
-	int64_t byte_pos = p->data_offset;
-	(void)byte_pos;
 	int64_t v_frame_idx = 0;
 
 	psxdec_xa_state_t xa_st;
@@ -214,8 +263,12 @@ static void psx_demux_loop(psx_preview_t *p) {
 
 	uint8_t *bs_acc = NULL;
 	size_t bs_cap = 0;
+	uint8_t chunk_seen[32]; /* 256-bit mask prevents duplicate cidx from completing partial frames */
+	memset(chunk_seen, 0, sizeof(chunk_seen));
 	int cur_ccnt = 0, cur_got = 0, cur_w = p->width, cur_h = p->height;
 	uint32_t cur_used = 0;
+	uint32_t cur_frame_no = 0;
+	bool cur_active = false;
 	int16_t pcm_tmp[4032 * 2];
 	uint8_t sec[2352];
 	uint8_t *dyn_buf = NULL;
@@ -266,10 +319,10 @@ static void psx_demux_loop(psx_preview_t *p) {
 			}
 			v_frame_idx = (p->fps_num > 0 && p->fps_den > 0)
 				? (t_ms * (int64_t)p->fps_num) / (1000LL * (int64_t)p->fps_den) : 0;
-			byte_pos = new_off;
 			memset(&xa_st, 0, sizeof(xa_st));
 			memset(spu_st, 0, sizeof(spu_st));
-			cur_ccnt = 0; cur_got = 0;
+			cur_ccnt = 0; cur_got = 0; cur_active = false;
+			memset(chunk_seen, 0, sizeof(chunk_seen));
 			pthread_mutex_unlock(&p->mu);
 			lseek(p->fd, (off_t)new_off, SEEK_SET);
 			continue;
@@ -292,7 +345,6 @@ static void psx_demux_loop(psx_preview_t *p) {
 				pv_pcm_push_locked(p, (const uint8_t *)pcm_tmp, (size_t)nf * (size_t)p->channels * sizeof(int16_t));
 				pthread_mutex_unlock(&p->mu);
 			}
-			byte_pos += r;
 		} else if (fmt == FORMAT_SPU || fmt == FORMAT_VAG) {
 			uint8_t blk[16];
 			ssize_t r = read(p->fd, blk, 16);
@@ -302,7 +354,6 @@ static void psx_demux_loop(psx_preview_t *p) {
 			pthread_mutex_lock(&p->mu);
 			pv_pcm_push_locked(p, (const uint8_t *)pcm_tmp, 28 * sizeof(int16_t));
 			pthread_mutex_unlock(&p->mu);
-			byte_pos += 16;
 			if (fl == PSX_AUDIO_SPU_LOOP_TRAP) break;
 		} else if (fmt == FORMAT_SPUI || fmt == FORMAT_VAGI) {
 			if (!dyn_buf || dyn_sz == 0) break;
@@ -328,7 +379,6 @@ static void psx_demux_loop(psx_preview_t *p) {
 			pv_pcm_push_locked(p, (const uint8_t *)ibuf, out_frames * (size_t)ch * sizeof(int16_t));
 			pthread_mutex_unlock(&p->mu);
 			free(ibuf);
-			byte_pos += r;
 			if (end_trap) break;
 		} else if (fmt == FORMAT_SBS) {
 			if (!dyn_buf || dyn_sz < 16) break;
@@ -341,7 +391,6 @@ static void psx_demux_loop(psx_preview_t *p) {
 			pthread_mutex_lock(&p->mu);
 			pv_vpkt_push_locked(p, dyn_buf, dyn_sz, pts, p->width, p->height, NULL);
 			pthread_mutex_unlock(&p->mu);
-			byte_pos += r;
 		} else {
 			/* STR / STRCD / STRV / XA / XACD */
 			int ssz = (fmt == FORMAT_STRV) ? 2048 : ((fmt == FORMAT_STRCD || fmt == FORMAT_XACD) ? 2352 : 2336);
@@ -349,7 +398,6 @@ static void psx_demux_loop(psx_preview_t *p) {
 			int soff = has_sync ? 24 : (ssz == 2336 ? 8 : 0);
 			ssize_t r = read(p->fd, sec, (size_t)ssz);
 			if (r < ssz) break;
-			byte_pos += r;
 
 			if (ssz >= 2336) {
 				const uint8_t *sub = has_sync ? (sec + 16) : sec;
@@ -375,24 +423,43 @@ static void psx_demux_loop(psx_preview_t *p) {
 				if (sh[0] == 0x60 && sh[1] == 0x01) {
 					uint16_t cidx = pv_le16(sh + 4);
 					uint16_t ccnt = pv_le16(sh + 6);
+					uint32_t frame_no = pv_le32(sh + 8);
 					uint32_t bused = pv_le32(sh + 12);
 					int fw = (int)pv_le16(sh + 16);
 					int fh = (int)pv_le16(sh + 18);
-					if (ccnt == 0 || ccnt > 256) continue;
-					if (cidx == 0) {
-						size_t need = (size_t)ccnt * 2016;
-						if (need > bs_cap) {
-							uint8_t *nb = realloc(bs_acc, need);
-							if (!nb) break;
-							bs_acc = nb; bs_cap = need;
+					if (ccnt == 0 || ccnt > 256 || cidx >= ccnt) continue;
+
+					if (cidx == 0 || !cur_active || frame_no != cur_frame_no || ccnt != cur_ccnt) {
+						if (cidx != 0 && cur_active && frame_no != cur_frame_no) {
+							/* Dropped incomplete previous frame, start fresh */
+							cur_active = false;
 						}
-						cur_ccnt = ccnt; cur_got = 0; cur_used = bused;
-						cur_w = fw > 0 ? fw : p->width;
-						cur_h = fh > 0 ? fh : p->height;
+						if (cidx == 0 || !cur_active) {
+							size_t need = (size_t)ccnt * 2016;
+							if (need > bs_cap) {
+								uint8_t *nb = realloc(bs_acc, need);
+								if (!nb) break;
+								bs_acc = nb;
+								bs_cap = need;
+							}
+							cur_ccnt = ccnt;
+							cur_got = 0;
+							cur_used = bused;
+							cur_frame_no = frame_no;
+							cur_w = fw > 0 ? fw : p->width;
+							cur_h = fh > 0 ? fh : p->height;
+							memset(chunk_seen, 0, sizeof(chunk_seen));
+							cur_active = true;
+						}
 					}
-					if (bs_acc && cidx < cur_ccnt) {
-						memcpy(bs_acc + (size_t)cidx * 2016, sh + 32, 2016);
-						cur_got++;
+
+					if (cur_active && bs_acc && cidx < cur_ccnt) {
+						uint8_t mask = (uint8_t)(1u << (cidx & 7));
+						if (!(chunk_seen[cidx >> 3] & mask)) {
+							memcpy(bs_acc + (size_t)cidx * 2016, sh + 32, 2016);
+							chunk_seen[cidx >> 3] |= mask;
+							cur_got++;
+						}
 						if (cur_got >= cur_ccnt) {
 							size_t len = (cur_used > 0 && cur_used <= (uint32_t)cur_ccnt * 2016)
 								? (size_t)cur_used : (size_t)cur_ccnt * 2016;
@@ -403,7 +470,9 @@ static void psx_demux_loop(psx_preview_t *p) {
 							pthread_mutex_lock(&p->mu);
 							pv_vpkt_push_locked(p, bs_acc, len, pts, cur_w, cur_h, NULL);
 							pthread_mutex_unlock(&p->mu);
-							cur_ccnt = 0; cur_got = 0;
+							cur_ccnt = 0;
+							cur_got = 0;
+							cur_active = false;
 						}
 					}
 				}
@@ -428,6 +497,10 @@ static void *demux_thread_fn(void *arg) {
 static void *vdec_thread_fn(void *arg) {
 	psx_preview_t *p = (psx_preview_t *)arg;
 	char err[128];
+	uint8_t *raw_scratch = NULL;
+	size_t raw_scratch_cap = 0;
+	bool ff_flushed = false;
+
 	while (true) {
 		pthread_mutex_lock(&p->mu);
 		while (p->vpkt_count == 0 && !p->demux_eof && !p->stop_req && !p->cancel_req) {
@@ -438,27 +511,80 @@ static void *vdec_thread_fn(void *arg) {
 			break;
 		}
 		if (p->vpkt_count == 0 && p->demux_eof) {
+			/* Flush FFmpeg video decoder once at EOF before signaling video_dec_eof */
+			if (p->use_ffmpeg_demux && p->ff_v_ctx && !ff_flushed) {
+				ff_flushed = true;
+				bool sent_null = false;
+				pthread_mutex_unlock(&p->mu);
+				while (true) {
+					pthread_mutex_lock(&p->mu);
+					while (p->vframe_count >= PV_VFRAME_CAP && !p->stop_req && !p->cancel_req) {
+						pthread_cond_wait(&p->cv_vframe_not_full, &p->mu);
+					}
+					if (p->stop_req || p->cancel_req) {
+						pthread_mutex_unlock(&p->mu);
+						break;
+					}
+					pv_vframe_t *dst = &p->vframes[p->vframe_tail];
+					pthread_mutex_unlock(&p->mu);
+
+					bool got = (!sent_null)
+						? pv_ff_decode_video_pkt(p, NULL, dst)
+						: pv_ff_receive_next_video_frame(p, dst);
+					sent_null = true;
+					if (!got) {
+						break;
+					}
+					pthread_mutex_lock(&p->mu);
+					p->vframe_tail = (p->vframe_tail + 1) % PV_VFRAME_CAP;
+					p->vframe_count++;
+					p->frames_decoded++;
+					pthread_cond_signal(&p->cv_vframe_not_empty);
+					pthread_mutex_unlock(&p->mu);
+				}
+				pthread_mutex_lock(&p->mu);
+			}
 			p->video_dec_eof = true;
+			if (p->frames_decoded == 0 && p->has_video && !p->audio_only && !p->has_audio) {
+				if (p->decoder_errors > 0 && p->error_msg[0]) {
+					p->state = PV_STATE_ERROR;
+				} else {
+					pv_set_failure_locked(p, "VIDEO_DECODE",
+						p->error_msg[0] ? p->error_msg : "No decodable video frames found in file");
+					p->state = PV_STATE_ERROR;
+				}
+				pthread_cond_broadcast(&p->cv_state);
+			}
 			pthread_cond_broadcast(&p->cv_vframe_not_empty);
 			pthread_mutex_unlock(&p->mu);
 			break;
 		}
+		ff_flushed = false;
+
 		pv_vpkt_t pkt = p->vpkts[p->vpkt_head];
 		p->vpkts[p->vpkt_head].ff_pkt = NULL;
 		p->vpkts[p->vpkt_head].len = 0;
 		p->vpkt_head = (p->vpkt_head + 1) % PV_VPKT_CAP;
 		p->vpkt_count--;
 
-		/* Copy raw bytes only if needed for non-FFmpeg path; keep slot data owned */
 		int64_t pts_ms = pkt.pts_ms;
 		int w = pkt.width, h = pkt.height;
 		bool is_ff = pkt.is_ffmpeg;
 		AVPacket *ff_pkt = pkt.ff_pkt;
-		uint8_t *raw_copy = NULL;
 		size_t raw_len = pkt.len;
+		bool have_raw = false;
 		if (!is_ff && raw_len > 0 && pkt.data) {
-			raw_copy = malloc(raw_len);
-			if (raw_copy) memcpy(raw_copy, pkt.data, raw_len);
+			if (raw_len > raw_scratch_cap) {
+				uint8_t *nb = realloc(raw_scratch, raw_len);
+				if (nb) {
+					raw_scratch = nb;
+					raw_scratch_cap = raw_len;
+				}
+			}
+			if (raw_scratch && raw_scratch_cap >= raw_len) {
+				memcpy(raw_scratch, pkt.data, raw_len);
+				have_raw = true;
+			}
 		}
 		int64_t clock_ms = get_playback_clock_ms_locked(p);
 		bool allow_drop = !is_ff && p->has_audio && p->first_vframe_rendered &&
@@ -469,7 +595,6 @@ static void *vdec_thread_fn(void *arg) {
 		/* Drop excessively late MDEC frames before spending CPU on IDCT,
 		 * but never drop the initial frame on startup or after a seek. */
 		if (allow_drop && pts_ms + 160 < clock_ms) {
-			free(raw_copy);
 			pthread_mutex_lock(&p->mu);
 			p->frames_dropped++;
 			pthread_mutex_unlock(&p->mu);
@@ -482,41 +607,179 @@ static void *vdec_thread_fn(void *arg) {
 		}
 		if (p->stop_req || p->cancel_req || p->seek_req) {
 			pthread_mutex_unlock(&p->mu);
-			free(raw_copy);
 			if (ff_pkt) av_packet_free(&ff_pkt);
 			continue;
 		}
 		pv_vframe_t *dst = &p->vframes[p->vframe_tail];
 		pthread_mutex_unlock(&p->mu);
 
+		double dec_t0 = pv_monotonic_sec();
 		bool decoded = false;
+		err[0] = '\0';
 		if (is_ff && ff_pkt) {
 			decoded = pv_ff_decode_video_pkt(p, ff_pkt, dst);
 			av_packet_free(&ff_pkt);
-		} else if (raw_copy && w > 0 && h > 0 && pv_ensure_vframe_buf(dst, w, h)) {
+			if (decoded) {
+				double dec_ms = (pv_monotonic_sec() - dec_t0) * 1000.0;
+				pthread_mutex_lock(&p->mu);
+				p->vframe_tail = (p->vframe_tail + 1) % PV_VFRAME_CAP;
+				p->vframe_count++;
+				p->frames_decoded++;
+				p->last_decode_ms = dec_ms;
+				p->dec_fps_window_frames++;
+				double now_d = pv_monotonic_sec();
+				if (now_d - p->dec_fps_window_start_sec >= 0.5) {
+					p->decoded_fps = (double)p->dec_fps_window_frames / (now_d - p->dec_fps_window_start_sec);
+					p->dec_fps_window_start_sec = now_d;
+					p->dec_fps_window_frames = 0;
+				}
+				snprintf(p->decoder_status, sizeof(p->decoder_status), "OK (FFmpeg %s)", p->video_codec);
+				pthread_cond_signal(&p->cv_vframe_not_empty);
+				pthread_mutex_unlock(&p->mu);
+
+				/* Drain any additional buffered frames produced by this packet */
+				while (true) {
+					pthread_mutex_lock(&p->mu);
+					while (p->vframe_count >= PV_VFRAME_CAP && !p->stop_req && !p->cancel_req && !p->seek_req) {
+						pthread_cond_wait(&p->cv_vframe_not_full, &p->mu);
+					}
+					if (p->stop_req || p->cancel_req || p->seek_req) {
+						pthread_mutex_unlock(&p->mu);
+						break;
+					}
+					pv_vframe_t *extra = &p->vframes[p->vframe_tail];
+					pthread_mutex_unlock(&p->mu);
+					if (!pv_ff_receive_next_video_frame(p, extra)) break;
+					pthread_mutex_lock(&p->mu);
+					p->vframe_tail = (p->vframe_tail + 1) % PV_VFRAME_CAP;
+					p->vframe_count++;
+					p->frames_decoded++;
+					p->dec_fps_window_frames++;
+					pthread_cond_signal(&p->cv_vframe_not_empty);
+					pthread_mutex_unlock(&p->mu);
+				}
+				continue;
+			}
+		} else if (have_raw && w > 0 && h > 0 && pv_ensure_vframe_buf(dst, w, h)) {
 			int bv = 0;
-			decoded = psxdec_mdec_decode_bs_to_yuv420p(raw_copy, raw_len, w, h,
+			decoded = psxdec_mdec_decode_bs_to_yuv420p(raw_scratch, raw_len, w, h,
 			                                           dst->y, dst->y_stride,
 			                                           dst->u, dst->u_stride,
 			                                           dst->v, dst->v_stride,
 			                                           &bv, err, sizeof(err));
 			dst->pts_ms = pts_ms;
 			dst->full_range = true;
+			if (decoded && bv > 0 && p->bs_version == 0) {
+				p->bs_version = bv;
+			}
 		}
-		free(raw_copy);
 
+		double dec_end = pv_monotonic_sec();
+		double dec_ms = (dec_end - dec_t0) * 1000.0;
 		pthread_mutex_lock(&p->mu);
 		if (decoded) {
 			p->vframe_tail = (p->vframe_tail + 1) % PV_VFRAME_CAP;
 			p->vframe_count++;
 			p->frames_decoded++;
+			p->last_decode_ms = dec_ms;
+			p->dec_fps_window_frames++;
+			if (dec_end - p->dec_fps_window_start_sec >= 0.5) {
+				p->decoded_fps = (double)p->dec_fps_window_frames / (dec_end - p->dec_fps_window_start_sec);
+				p->dec_fps_window_start_sec = dec_end;
+				p->dec_fps_window_frames = 0;
+			}
+			snprintf(p->decoder_status, sizeof(p->decoder_status), "OK (BS v%d)", p->bs_version > 0 ? p->bs_version : 2);
 			pthread_cond_signal(&p->cv_vframe_not_empty);
 		} else {
 			p->decoder_errors++;
+			if (err[0]) {
+				pv_set_failure_locked(p, "MDEC_DECODE", err);
+				snprintf(p->decoder_status, sizeof(p->decoder_status), "ERROR: %.52s", err);
+			}
 		}
 		pthread_mutex_unlock(&p->mu);
 	}
+	free(raw_scratch);
 	return NULL;
+}
+
+static void handle_window_update_on_render_thread(psx_preview_t *p) {
+	pthread_mutex_lock(&p->mu);
+	if (!p->window_dirty) {
+		pthread_mutex_unlock(&p->mu);
+		return;
+	}
+	ANativeWindow *w = p->pending_window;
+	uint64_t gen = p->pending_surface_gen;
+	p->pending_window = NULL;
+	p->window_dirty = false;
+	bool should_redraw = p->has_last_vframe && !p->audio_only;
+	int scale = p->scale_mode;
+	pthread_mutex_unlock(&p->mu);
+
+	pthread_mutex_lock(&p->gl_mu);
+	bool ok = psx_gl_set_window_gen(p->gl, w, gen);
+	bool redraw_ok = false;
+	bool lost_on_redraw = false;
+	if (w && ok && should_redraw) {
+		redraw_ok = psx_gl_render_yuv420p(
+			p->gl,
+			p->last_vframe.y, p->last_vframe.y_stride,
+			p->last_vframe.u, p->last_vframe.u_stride,
+			p->last_vframe.v, p->last_vframe.v_stride,
+			p->last_vframe.width, p->last_vframe.height,
+			scale, p->last_vframe.full_range, &lost_on_redraw);
+	}
+	const char *gl_err = psx_gl_get_last_error(p->gl);
+	pthread_mutex_unlock(&p->gl_mu);
+	if (w) ANativeWindow_release(w);
+
+	pthread_mutex_lock(&p->mu);
+	if (w == NULL) {
+		p->surface_attached = false;
+		if (!p->audio_only && p->has_video) {
+			if (p->state == PV_STATE_PLAYING || p->state == PV_STATE_RESUMING) {
+				p->resume_after_surface = true;
+				p->state = PV_STATE_SURFACE_LOST;
+				p->surface_lost = true;
+				p->surface_lost_since_sec = pv_monotonic_sec();
+			} else if (p->state == PV_STATE_READY) {
+				p->state = PV_STATE_WAITING_FOR_SURFACE;
+			}
+		}
+	} else if (ok && !lost_on_redraw) {
+		/* ALWAYS clear surface_lost when a replacement window attaches cleanly! */
+		p->surface_attached = true;
+		p->surface_lost = false;
+		p->surface_lost_since_sec = 0.0;
+		if (strcmp(p->failure_stage, "EGL_INIT") == 0 || strcmp(p->failure_stage, "SURFACE_LOST") == 0) {
+			p->failure_stage[0] = '\0';
+			p->error_msg[0] = '\0';
+		}
+		if (p->state == PV_STATE_SURFACE_LOST || p->state == PV_STATE_WAITING_FOR_SURFACE) {
+			if (p->resume_after_surface) {
+				p->resume_after_surface = false;
+				p->clock_base_ms = p->current_pos_ms;
+				p->clock_base_sec = pv_monotonic_sec();
+				p->state = PV_STATE_PLAYING;
+			} else {
+				p->state = PV_STATE_READY;
+			}
+		}
+		(void)redraw_ok;
+	} else {
+		p->surface_attached = false;
+		p->surface_lost = true;
+		p->surface_lost_since_sec = pv_monotonic_sec();
+		pv_set_failure_locked(p, "EGL_INIT", (gl_err && gl_err[0]) ? gl_err : "Failed to initialize EGL surface");
+		if (p->state == PV_STATE_PLAYING || p->state == PV_STATE_RESUMING) {
+			p->resume_after_surface = true;
+			p->state = PV_STATE_SURFACE_LOST;
+		}
+	}
+	pthread_cond_broadcast(&p->cv_state);
+	pthread_cond_broadcast(&p->cv_vframe_not_empty);
+	pthread_mutex_unlock(&p->mu);
 }
 
 static void *render_thread_fn(void *arg) {
@@ -524,20 +787,27 @@ static void *render_thread_fn(void *arg) {
 	while (true) {
 		pthread_mutex_lock(&p->mu);
 		if (p->window_dirty) {
-			ANativeWindow *w = p->pending_window;
-			p->pending_window = NULL;
-			p->window_dirty = false;
 			pthread_mutex_unlock(&p->mu);
-			psx_gl_set_window(p->gl, w);
-			if (w) ANativeWindow_release(w);
+			handle_window_update_on_render_thread(p);
 			continue;
 		}
-		while (p->vframe_count == 0 && !p->video_dec_eof && !p->stop_req && !p->cancel_req && !p->window_dirty) {
-			if (p->state == PV_STATE_PAUSED) {
-				pthread_cond_wait(&p->cv_state, &p->mu);
-			} else {
-				pthread_cond_wait(&p->cv_vframe_not_empty, &p->mu);
-			}
+		if (p->stop_req || p->cancel_req) {
+			pthread_mutex_unlock(&p->mu);
+			break;
+		}
+
+		/* Do NOT pop/discard decoded video frames while surface is detached or lost! */
+		bool wait_surface = (!p->audio_only && p->has_video && !p->surface_attached);
+		if (wait_surface || p->state == PV_STATE_PAUSED || p->state == PV_STATE_SURFACE_LOST ||
+		    p->state == PV_STATE_WAITING_FOR_SURFACE) {
+			pthread_cond_wait(&p->cv_state, &p->mu);
+			pthread_mutex_unlock(&p->mu);
+			continue;
+		}
+
+		while (p->vframe_count == 0 && !p->video_dec_eof && !p->stop_req && !p->cancel_req &&
+		       !p->window_dirty && p->state == PV_STATE_PLAYING) {
+			pthread_cond_wait(&p->cv_vframe_not_empty, &p->mu);
 		}
 		if (p->stop_req || p->cancel_req) {
 			pthread_mutex_unlock(&p->mu);
@@ -548,15 +818,14 @@ static void *render_thread_fn(void *arg) {
 			continue;
 		}
 		if (p->vframe_count == 0 && p->video_dec_eof) {
-			if (p->pcm_count == 0) {
+			if (p->pcm_count == 0 && p->state != PV_STATE_ERROR) {
 				p->state = PV_STATE_COMPLETED;
 				pthread_cond_broadcast(&p->cv_state);
 			}
 			pthread_mutex_unlock(&p->mu);
 			break;
 		}
-		if (p->state == PV_STATE_PAUSED) {
-			pthread_cond_wait(&p->cv_state, &p->mu);
+		if (p->state != PV_STATE_PLAYING || p->vframe_count == 0) {
 			pthread_mutex_unlock(&p->mu);
 			continue;
 		}
@@ -594,30 +863,73 @@ static void *render_thread_fn(void *arg) {
 		int64_t pts = vf->pts_ms;
 		pthread_mutex_unlock(&p->mu);
 
+		double ren_t0 = pv_monotonic_sec();
+		bool rendered = true;
 		bool lost = false;
+		const char *gl_err = NULL;
 		if (!audio_only && p->gl) {
-			psx_gl_render_yuv420p(p->gl, vf->y, vf->y_stride, vf->u, vf->u_stride, vf->v, vf->v_stride,
-			                      w, h, scale, full_range, &lost);
+			pthread_mutex_lock(&p->gl_mu);
+			rendered = psx_gl_render_yuv420p(
+				p->gl, vf->y, vf->y_stride, vf->u, vf->u_stride, vf->v, vf->v_stride,
+				w, h, scale, full_range, &lost);
+			if (!rendered) {
+				gl_err = psx_gl_get_last_error(p->gl);
+			}
+			pthread_mutex_unlock(&p->gl_mu);
+		}
+		double now = pv_monotonic_sec();
+		double ren_ms = (now - ren_t0) * 1000.0;
+
+		pthread_mutex_lock(&p->mu);
+		if (lost) {
+			/* Keep this frame in vframes so it renders immediately once the surface reattaches! */
+			p->surface_attached = false;
+			p->surface_lost = true;
+			p->surface_lost_since_sec = now;
+			p->resume_after_surface = true;
+			p->state = PV_STATE_SURFACE_LOST;
+			if (gl_err && gl_err[0]) {
+				pv_set_failure_locked(p, "SURFACE_LOST", gl_err);
+			} else {
+				pv_set_failure_locked(p, "SURFACE_LOST", "Video surface lost — waiting to reattach");
+			}
+			pthread_cond_broadcast(&p->cv_state);
+			pthread_mutex_unlock(&p->mu);
+			continue;
 		}
 
-		double now = pv_monotonic_sec();
-		pthread_mutex_lock(&p->mu);
+		if (rendered) {
+			/* Save last presented frame for instant redraw after surface recreation */
+			if (!audio_only && pv_copy_vframe(&p->last_vframe, vf)) {
+				p->has_last_vframe = true;
+			}
+			p->frames_rendered++;
+			p->last_render_ms = ren_ms;
+			double total_ms = p->last_decode_ms + ren_ms;
+			p->frame_time_sum_ms += total_ms;
+			p->frame_time_samples++;
+			if (total_ms > p->max_frame_time_ms) p->max_frame_time_ms = total_ms;
+			if (!p->first_vframe_rendered) {
+				p->first_vframe_rendered = true;
+				p->clock_base_ms = pts;
+				p->clock_base_sec = now;
+			}
+			p->fps_window_frames++;
+			if (now - p->fps_window_start_sec >= 0.5) {
+				p->measured_fps = (double)p->fps_window_frames / (now - p->fps_window_start_sec);
+				p->fps_window_start_sec = now;
+				p->fps_window_frames = 0;
+			}
+			if (!p->has_audio) p->current_pos_ms = pts;
+		} else {
+			p->decoder_errors++;
+			if (gl_err && gl_err[0]) {
+				pv_set_failure_locked(p, "GL_RENDER", gl_err);
+			}
+		}
+
 		p->vframe_head = (p->vframe_head + 1) % PV_VFRAME_CAP;
 		p->vframe_count--;
-		p->frames_rendered++;
-		if (!p->first_vframe_rendered) {
-			p->first_vframe_rendered = true;
-			p->clock_base_ms = pts;
-			p->clock_base_sec = now;
-		}
-		p->fps_window_frames++;
-		if (now - p->fps_window_start_sec >= 0.5) {
-			p->measured_fps = (double)p->fps_window_frames / (now - p->fps_window_start_sec);
-			p->fps_window_start_sec = now;
-			p->fps_window_frames = 0;
-		}
-		if (!p->has_audio) p->current_pos_ms = pts;
-		if (lost) p->surface_lost = true;
 		pthread_cond_signal(&p->cv_vframe_not_full);
 		pthread_mutex_unlock(&p->mu);
 	}
@@ -706,8 +1018,6 @@ static void pv_probe_sectors(int fd, int64_t file_size, int sector_size, pv_sect
 	out->last_vframe_idx = -1;
 	if (sector_size <= 0 || file_size < sector_size) return;
 	out->total_sectors = file_size / (int64_t)sector_size;
-	/* Full-file scan up to ~150 MB gives exact XA/STR duration and FPS;
-	 * larger streams sample the first 4096 sectors and extrapolate. */
 	const int64_t max_scan = 65536LL;
 	const int64_t sample_cap = 4096LL;
 	int64_t limit = (out->total_sectors <= max_scan) ? out->total_sectors : sample_cap;
@@ -916,8 +1226,10 @@ static bool detect_and_populate_psx(psx_preview_t *p, const psx_preview_open_opt
 		return true;
 	}
 
-	/* Raw CD Mode 2 (2352 bytes/sector): STRCD / XACD */
-	if (n >= 2352 && memcmp(buf, PV_CD_SYNC, 12) == 0 && (p->file_size % 2352) == 0) {
+	/* Raw CD Mode 2 (2352 bytes/sector): STRCD / XACD
+	 * Tolerate minor trailing padding when two consecutive sync headers match. */
+	if (n >= 2352 && memcmp(buf, PV_CD_SYNC, 12) == 0 &&
+	    ((p->file_size % 2352) == 0 || (n >= 2352 * 2 && memcmp(buf + 2352, PV_CD_SYNC, 12) == 0))) {
 		pv_sector_probe_t pr;
 		pv_probe_sectors(p->fd, p->file_size, 2352, &pr);
 		if (pr.has_video || pr.has_audio) {
@@ -931,7 +1243,8 @@ static bool detect_and_populate_psx(psx_preview_t *p, const psx_preview_open_opt
 	}
 
 	/* 2336-byte Mode 2 XA: STR / XA */
-	if (n >= 2336 && (p->file_size % 2336) == 0 && memcmp(buf, buf + 4, 4) == 0) {
+	if (n >= 2336 && memcmp(buf, buf + 4, 4) == 0 &&
+	    ((p->file_size % 2336) == 0 || (n >= 2336 * 2 && memcmp(buf + 2336, buf + 2336 + 4, 4) == 0))) {
 		pv_sector_probe_t pr;
 		pv_probe_sectors(p->fd, p->file_size, 2336, &pr);
 		if (pr.has_video || pr.has_audio) {
@@ -962,7 +1275,11 @@ static bool detect_and_populate_psx(psx_preview_t *p, const psx_preview_open_opt
 	}
 
 	/* SBS concatenated BS frames */
-	if ((hint < 0 || hint == FORMAT_SBS) && n >= 8 && buf[3] == 0x38 && (buf[6] == 0x02 || buf[6] == 0x03)) {
+	if ((hint < 0 || hint == FORMAT_SBS) && n >= 8 && buf[3] == 0x38) {
+		if (buf[6] != 0x02 && buf[6] != 0x03) {
+			pv_set_failure_locked(p, "BS_VERSION", "Unsupported BS bitstream version (only BS v2/v3 supported)");
+			return false;
+		}
 		p->psx_format = FORMAT_SBS;
 		p->has_video = true;
 		p->bs_version = buf[6];
@@ -1004,6 +1321,7 @@ psx_preview_t *psx_preview_create(void) {
 	psx_preview_t *p = calloc(1, sizeof(*p));
 	if (!p) return NULL;
 	pthread_mutex_init(&p->mu, NULL);
+	pthread_mutex_init(&p->gl_mu, NULL);
 	pthread_cond_init(&p->cv_vpkt_not_full, NULL);
 	pthread_cond_init(&p->cv_vpkt_not_empty, NULL);
 	pthread_cond_init(&p->cv_vframe_not_full, NULL);
@@ -1017,6 +1335,7 @@ psx_preview_t *psx_preview_create(void) {
 	p->ff_a_idx = -1;
 	p->loop_point_ms = -1;
 	p->volume = 1.0f;
+	snprintf(p->decoder_status, sizeof(p->decoder_status), "IDLE");
 	p->pcm_ring = calloc(1, PV_PCM_RING_BYTES);
 	p->gl = psx_gl_create();
 	if (!p->pcm_ring || !p->gl) {
@@ -1067,13 +1386,19 @@ static void close_media_unlocked(psx_preview_t *p) {
 	p->file_size = 0;
 	p->duration_ms = 0;
 	p->width = p->height = 0;
+	p->bs_version = 0;
 	p->sample_rate = p->channels = p->bits_per_sample = 0;
 	p->current_pos_ms = 0;
 	p->audio_frames_played = 0;
 	p->first_vframe_rendered = false;
+	p->has_last_vframe = false;
 	p->cd_sectors_per_sec = 0;
 	p->demux_eof = p->video_dec_eof = false;
 	p->stop_req = p->cancel_req = false;
+	p->resume_after_surface = false;
+	p->failure_stage[0] = '\0';
+	p->error_msg[0] = '\0';
+	snprintf(p->decoder_status, sizeof(p->decoder_status), "IDLE");
 	p->state = PV_STATE_IDLE;
 	pthread_mutex_unlock(&p->mu);
 }
@@ -1090,12 +1415,20 @@ void psx_preview_destroy(psx_preview_t *p) {
 		free(p->vframes[i].u);
 		free(p->vframes[i].v);
 	}
+	free(p->last_vframe.y);
+	free(p->last_vframe.u);
+	free(p->last_vframe.v);
 	free(p->pcm_ring);
 	if (p->pending_window) {
 		ANativeWindow_release(p->pending_window);
 		p->pending_window = NULL;
 	}
-	if (p->gl) psx_gl_destroy(p->gl);
+	pthread_mutex_lock(&p->gl_mu);
+	if (p->gl) {
+		psx_gl_destroy(p->gl);
+		p->gl = NULL;
+	}
+	pthread_mutex_unlock(&p->gl_mu);
 	pthread_cond_destroy(&p->cv_vpkt_not_full);
 	pthread_cond_destroy(&p->cv_vpkt_not_empty);
 	pthread_cond_destroy(&p->cv_vframe_not_full);
@@ -1103,6 +1436,7 @@ void psx_preview_destroy(psx_preview_t *p) {
 	pthread_cond_destroy(&p->cv_pcm_not_full);
 	pthread_cond_destroy(&p->cv_pcm_not_empty);
 	pthread_cond_destroy(&p->cv_state);
+	pthread_mutex_destroy(&p->gl_mu);
 	pthread_mutex_destroy(&p->mu);
 	free(p);
 }
@@ -1112,67 +1446,163 @@ bool psx_preview_open_fd(psx_preview_t *p, int fd, const char *name_hint, const 
 	double t0 = pv_monotonic_sec();
 	close_media_unlocked(p);
 
+	pthread_mutex_lock(&p->mu);
+	p->state = PV_STATE_OPENING_FILE;
+	pthread_mutex_unlock(&p->mu);
+
 	int dup_fd = dup(fd);
 	if (dup_fd < 0) {
-		snprintf(p->error_msg, sizeof(p->error_msg), "dup() failed: %s", strerror(errno));
+		pthread_mutex_lock(&p->mu);
+		pv_set_failure_locked(p, "OPEN_FILE", strerror(errno));
 		p->state = PV_STATE_ERROR;
+		pthread_mutex_unlock(&p->mu);
 		return false;
 	}
 	struct stat st;
 	if (fstat(dup_fd, &st) != 0) {
 		close(dup_fd);
-		snprintf(p->error_msg, sizeof(p->error_msg), "fstat() failed: %s", strerror(errno));
+		pthread_mutex_lock(&p->mu);
+		pv_set_failure_locked(p, "FSTAT", strerror(errno));
 		p->state = PV_STATE_ERROR;
+		pthread_mutex_unlock(&p->mu);
 		return false;
 	}
 
+	pthread_mutex_lock(&p->mu);
 	p->fd = dup_fd;
 	p->file_size = (int64_t)st.st_size;
 	p->error_msg[0] = '\0';
+	p->failure_stage[0] = '\0';
 	snprintf(p->file_name, sizeof(p->file_name), "%s", (name_hint && name_hint[0]) ? name_hint : "media");
 	p->video_codec[0] = '\0';
 	p->audio_codec[0] = '\0';
 	p->format_name[0] = '\0';
+	p->state = PV_STATE_DETECTING_STREAMS;
+	pthread_mutex_unlock(&p->mu);
 
 	bool ok = detect_and_populate_psx(p, opts);
-	if (!ok) {
+	if (!ok && p->psx_format < 0 && strcmp(p->failure_stage, "BS_VERSION") != 0) {
 		ok = pv_ff_open(p, dup_fd, name_hint);
 	}
 	if (!ok) {
+		pthread_mutex_lock(&p->mu);
 		if (!p->error_msg[0]) {
-			snprintf(p->error_msg, sizeof(p->error_msg), "Unsupported or invalid PSX media format");
+			pv_set_failure_locked(p, "STREAM_DETECTION", "Unsupported or invalid PSX media format");
 		}
-		close(p->fd);
-		p->fd = -1;
+		if (p->fd >= 0) {
+			close(p->fd);
+			p->fd = -1;
+		}
+		snprintf(p->decoder_status, sizeof(p->decoder_status), "ERROR");
 		p->state = PV_STATE_ERROR;
+		pthread_mutex_unlock(&p->mu);
 		return false;
 	}
 
+	/* Validate native BS version on STR/STRCD/STRV/SBS upfront for clear diagnostics */
+	if (p->has_video && !p->use_ffmpeg_demux && p->bs_version != 0 &&
+	    p->bs_version != 2 && p->bs_version != 3) {
+		char msg[160];
+		snprintf(msg, sizeof(msg), "Unsupported PSX BS version v%d (only BS v2/v3 supported natively)", p->bs_version);
+		pthread_mutex_lock(&p->mu);
+		pv_set_failure_locked(p, "BS_VERSION", msg);
+		snprintf(p->decoder_status, sizeof(p->decoder_status), "UNSUPPORTED BS v%d", p->bs_version);
+		if (!p->has_audio) {
+			close(p->fd);
+			p->fd = -1;
+			p->state = PV_STATE_ERROR;
+			pthread_mutex_unlock(&p->mu);
+			return false;
+		}
+		pthread_mutex_unlock(&p->mu);
+	}
+
+	pthread_mutex_lock(&p->mu);
 	p->frames_decoded = p->frames_rendered = p->frames_dropped = p->decoder_errors = 0;
 	p->fps_window_frames = 0;
 	p->measured_fps = 0.0;
+	p->dec_fps_window_frames = 0;
+	p->decoded_fps = 0.0;
+	p->last_decode_ms = 0.0;
+	p->last_render_ms = 0.0;
+	p->frame_time_sum_ms = 0.0;
+	p->max_frame_time_ms = 0.0;
+	p->frame_time_samples = 0;
 	p->surface_lost = false;
 	p->init_time_ms = (pv_monotonic_sec() - t0) * 1000.0;
-	p->state = PV_STATE_OPENED;
+	if (p->has_video && !p->audio_only && !p->surface_attached) {
+		p->state = PV_STATE_WAITING_FOR_SURFACE;
+		snprintf(p->decoder_status, sizeof(p->decoder_status), "READY (waiting for surface)");
+	} else {
+		p->state = PV_STATE_READY;
+		snprintf(p->decoder_status, sizeof(p->decoder_status), "READY");
+	}
+	pthread_cond_broadcast(&p->cv_state);
+	pthread_mutex_unlock(&p->mu);
 	return true;
 }
 
 void psx_preview_set_window(psx_preview_t *p, ANativeWindow *window) {
 	if (!p) return;
 	if (window) ANativeWindow_acquire(window);
+
 	pthread_mutex_lock(&p->mu);
+	uint64_t next_gen = ++p->surface_gen;
 	if (p->pending_window) {
 		ANativeWindow_release(p->pending_window);
 		p->pending_window = NULL;
 	}
 	if (!p->threads_running) {
 		p->window_dirty = false;
+		bool should_redraw = p->has_last_vframe && !p->audio_only;
+		int scale = p->scale_mode;
 		pthread_mutex_unlock(&p->mu);
-		psx_gl_set_window(p->gl, window);
+
+		pthread_mutex_lock(&p->gl_mu);
+		bool ok = psx_gl_set_window_gen(p->gl, window, next_gen);
+		if (window && ok && should_redraw) {
+			bool lost = false;
+			(void)psx_gl_render_yuv420p(
+				p->gl,
+				p->last_vframe.y, p->last_vframe.y_stride,
+				p->last_vframe.u, p->last_vframe.u_stride,
+				p->last_vframe.v, p->last_vframe.v_stride,
+				p->last_vframe.width, p->last_vframe.height,
+				scale, p->last_vframe.full_range, &lost);
+		}
+		const char *gl_err = psx_gl_get_last_error(p->gl);
+		pthread_mutex_unlock(&p->gl_mu);
 		if (window) ANativeWindow_release(window);
+
+		pthread_mutex_lock(&p->mu);
+		if (!window) {
+			p->surface_attached = false;
+			if (p->state == PV_STATE_READY && p->has_video && !p->audio_only) {
+				p->state = PV_STATE_WAITING_FOR_SURFACE;
+			}
+		} else if (ok) {
+			p->surface_attached = true;
+			p->surface_lost = false;
+			p->surface_lost_since_sec = 0.0;
+			if (strcmp(p->failure_stage, "EGL_INIT") == 0 || strcmp(p->failure_stage, "SURFACE_LOST") == 0) {
+				p->failure_stage[0] = '\0';
+				p->error_msg[0] = '\0';
+			}
+			if (p->state == PV_STATE_WAITING_FOR_SURFACE || p->state == PV_STATE_SURFACE_LOST) {
+				p->state = PV_STATE_READY;
+			}
+		} else {
+			p->surface_attached = false;
+			p->surface_lost = true;
+			pv_set_failure_locked(p, "EGL_INIT", (gl_err && gl_err[0]) ? gl_err : "EGL surface creation failed");
+		}
+		pthread_cond_broadcast(&p->cv_state);
+		pthread_mutex_unlock(&p->mu);
 		return;
 	}
+
 	p->pending_window = window;
+	p->pending_surface_gen = next_gen;
 	p->window_dirty = true;
 	pthread_cond_broadcast(&p->cv_vframe_not_empty);
 	pthread_cond_broadcast(&p->cv_state);
@@ -1185,6 +1615,7 @@ void psx_preview_set_options(psx_preview_t *p, int scale_mode, bool audio_only, 
 	p->scale_mode = scale_mode;
 	p->audio_only = audio_only;
 	p->perf_mode = perf_mode;
+	pthread_cond_broadcast(&p->cv_state);
 	pthread_mutex_unlock(&p->mu);
 }
 
@@ -1206,7 +1637,9 @@ int psx_preview_start(psx_preview_t *p) {
 		return -1;
 	}
 	if (p->threads_running && p->state != PV_STATE_COMPLETED) {
-		p->state = PV_STATE_PLAYING;
+		p->state = (!p->surface_attached && p->has_video && !p->audio_only)
+			? PV_STATE_SURFACE_LOST : PV_STATE_PLAYING;
+		if (p->state == PV_STATE_SURFACE_LOST) p->resume_after_surface = true;
 		p->clock_base_ms = p->current_pos_ms;
 		p->clock_base_sec = pv_monotonic_sec();
 		pthread_cond_broadcast(&p->cv_state);
@@ -1224,14 +1657,23 @@ int psx_preview_start(psx_preview_t *p) {
 	}
 	pv_clear_queues_locked(p);
 	p->stop_req = p->cancel_req = p->demux_eof = p->video_dec_eof = p->seek_req = false;
-	p->state = PV_STATE_PLAYING;
+	p->surface_lost = false;
+	p->resume_after_surface = false;
+	p->state = (!p->surface_attached && p->has_video && !p->audio_only)
+		? PV_STATE_WAITING_FOR_SURFACE : PV_STATE_PLAYING;
+	if (p->state == PV_STATE_WAITING_FOR_SURFACE) {
+		p->resume_after_surface = true;
+	}
 	p->clock_base_ms = 0;
 	p->current_pos_ms = 0;
 	p->audio_frames_played = 0;
 	p->first_vframe_rendered = false;
+	p->has_last_vframe = false;
 	p->clock_base_sec = pv_monotonic_sec();
 	p->fps_window_start_sec = p->clock_base_sec;
 	p->fps_window_frames = 0;
+	p->dec_fps_window_start_sec = p->clock_base_sec;
+	p->dec_fps_window_frames = 0;
 	p->threads_running = true;
 
 	bool hv = p->has_video;
@@ -1245,8 +1687,10 @@ int psx_preview_start(psx_preview_t *p) {
 	if (rc != 0) {
 		p->stop_req = true;
 		p->threads_running = false;
+		pv_set_failure_locked(p, "THREAD_INIT", "Failed to start playback threads");
 		p->state = PV_STATE_ERROR;
 	}
+	pthread_cond_broadcast(&p->cv_state);
 	pthread_mutex_unlock(&p->mu);
 	return rc == 0 ? 0 : -1;
 }
@@ -1254,8 +1698,10 @@ int psx_preview_start(psx_preview_t *p) {
 int psx_preview_pause(psx_preview_t *p) {
 	if (!p) return -1;
 	pthread_mutex_lock(&p->mu);
-	if (p->state == PV_STATE_PLAYING) {
+	if (p->state == PV_STATE_PLAYING || p->state == PV_STATE_SURFACE_LOST ||
+	    p->state == PV_STATE_RESUMING || p->state == PV_STATE_BUFFERING) {
 		p->current_pos_ms = get_playback_clock_ms_locked(p);
+		p->resume_after_surface = false;
 		p->state = PV_STATE_PAUSED;
 		pthread_cond_broadcast(&p->cv_state);
 	}
@@ -1269,7 +1715,12 @@ int psx_preview_resume(psx_preview_t *p) {
 	if (p->state == PV_STATE_PAUSED) {
 		p->clock_base_ms = p->current_pos_ms;
 		p->clock_base_sec = pv_monotonic_sec();
-		p->state = PV_STATE_PLAYING;
+		if (!p->surface_attached && p->has_video && !p->audio_only) {
+			p->resume_after_surface = true;
+			p->state = PV_STATE_SURFACE_LOST;
+		} else {
+			p->state = PV_STATE_PLAYING;
+		}
 		pthread_cond_broadcast(&p->cv_state);
 		pthread_cond_broadcast(&p->cv_vframe_not_empty);
 		pthread_cond_broadcast(&p->cv_pcm_not_empty);
@@ -1286,8 +1737,11 @@ int psx_preview_stop(psx_preview_t *p) {
 	p->current_pos_ms = 0;
 	p->audio_frames_played = 0;
 	p->first_vframe_rendered = false;
+	p->has_last_vframe = false;
 	p->demux_eof = p->video_dec_eof = false;
 	p->stop_req = false;
+	p->resume_after_surface = false;
+	p->surface_lost = false;
 	if (p->fd >= 0) {
 		lseek(p->fd, (off_t)p->data_offset, SEEK_SET);
 		p->state = PV_STATE_STOPPED;
@@ -1349,15 +1803,18 @@ int psx_preview_read_audio_pcm(psx_preview_t *p, uint8_t *out_buf, int max_bytes
 		pthread_mutex_unlock(&p->mu);
 		return -1;
 	}
-	if (p->state == PV_STATE_PAUSED) {
+	if (p->state == PV_STATE_PAUSED || p->state == PV_STATE_SURFACE_LOST ||
+	    p->state == PV_STATE_WAITING_FOR_SURFACE) {
 		pthread_mutex_unlock(&p->mu);
 		return 0;
 	}
 	if (p->pcm_count == 0) {
 		if (p->demux_eof) {
 			if (!p->has_video || p->video_dec_eof) {
-				p->state = PV_STATE_COMPLETED;
-				pthread_cond_broadcast(&p->cv_state);
+				if (p->state != PV_STATE_ERROR) {
+					p->state = PV_STATE_COMPLETED;
+					pthread_cond_broadcast(&p->cv_state);
+				}
 			}
 			pthread_mutex_unlock(&p->mu);
 			return -1;
@@ -1402,15 +1859,16 @@ int psx_preview_read_audio_pcm(psx_preview_t *p, uint8_t *out_buf, int max_bytes
 
 void psx_preview_get_info_json(psx_preview_t *p, char *out_buf, size_t out_size) {
 	if (!p || !out_buf || out_size == 0) return;
-	char esc_name[256], esc_fmt[64], esc_vc[64], esc_ac[64], esc_err[384];
+	char esc_name[256], esc_fmt[64], esc_vc[64], esc_ac[64], esc_err[384], esc_stage[64];
 	pthread_mutex_lock(&p->mu);
 	pv_json_escape(p->file_name, esc_name, sizeof(esc_name));
 	pv_json_escape(p->format_name, esc_fmt, sizeof(esc_fmt));
 	pv_json_escape(p->video_codec, esc_vc, sizeof(esc_vc));
 	pv_json_escape(p->audio_codec, esc_ac, sizeof(esc_ac));
 	pv_json_escape(p->error_msg, esc_err, sizeof(esc_err));
+	pv_json_escape(p->failure_stage, esc_stage, sizeof(esc_stage));
 	snprintf(out_buf, out_size,
-	         "{\"ok\":%s,\"error\":\"%s\",\"fileName\":\"%s\",\"formatName\":\"%s\","
+	         "{\"ok\":%s,\"error\":\"%s\",\"failureStage\":\"%s\",\"fileName\":\"%s\",\"formatName\":\"%s\","
 	         "\"psxFormat\":%d,\"fileSize\":%lld,\"hasVideo\":%s,\"hasAudio\":%s,"
 	         "\"videoCodec\":\"%s\",\"audioCodec\":\"%s\",\"width\":%d,\"height\":%d,"
 	         "\"fpsNum\":%d,\"fpsDen\":%d,\"bsVersion\":%d,\"frameCount\":%d,"
@@ -1418,7 +1876,7 @@ void psx_preview_get_info_json(psx_preview_t *p, char *out_buf, size_t out_size)
 	         "\"sectorSize\":%d,\"interleave\":%d,\"loopPointMs\":%d,"
 	         "\"durationMs\":%lld,\"isSeekable\":%s}",
 	         (p->state != PV_STATE_ERROR && p->state != PV_STATE_IDLE) ? "true" : "false",
-	         esc_err, esc_name, esc_fmt, p->psx_format, (long long)p->file_size,
+	         esc_err, esc_stage, esc_name, esc_fmt, p->psx_format, (long long)p->file_size,
 	         p->has_video ? "true" : "false", p->has_audio ? "true" : "false",
 	         esc_vc, esc_ac, p->width, p->height, p->fps_num, p->fps_den,
 	         p->bs_version, p->frame_count, p->sample_rate, p->channels,
@@ -1429,26 +1887,44 @@ void psx_preview_get_info_json(psx_preview_t *p, char *out_buf, size_t out_size)
 
 void psx_preview_get_stats_json(psx_preview_t *p, char *out_buf, size_t out_size) {
 	if (!p || !out_buf || out_size == 0) return;
-	static const char *STATE_NAMES[] = {
-		"IDLE", "OPENED", "PLAYING", "PAUSED", "STOPPED", "COMPLETED", "ERROR"
-	};
+	char esc_err[256], esc_stage[64], esc_dec[96], esc_surf[48], esc_egl[48], esc_ren[128];
+	pthread_mutex_lock(&p->gl_mu);
+	pv_json_escape(psx_gl_get_surface_status(p->gl), esc_surf, sizeof(esc_surf));
+	pv_json_escape(psx_gl_get_egl_status(p->gl), esc_egl, sizeof(esc_egl));
+	pv_json_escape(psx_gl_get_renderer_name(p->gl), esc_ren, sizeof(esc_ren));
+	pthread_mutex_unlock(&p->gl_mu);
+
 	pthread_mutex_lock(&p->mu);
-	int st_i = (int)p->state;
-	if (st_i < 0 || st_i > 6) st_i = 0;
 	int64_t pos = get_playback_clock_ms_locked(p);
 	int64_t rss = read_rss_bytes();
+	double src_fps = (p->fps_num > 0 && p->fps_den > 0) ? ((double)p->fps_num / (double)p->fps_den) : 0.0;
+	double avg_ft = (p->frame_time_samples > 0) ? (p->frame_time_sum_ms / (double)p->frame_time_samples) : 0.0;
+	pv_json_escape(p->error_msg, esc_err, sizeof(esc_err));
+	pv_json_escape(p->failure_stage, esc_stage, sizeof(esc_stage));
+	pv_json_escape(p->decoder_status, esc_dec, sizeof(esc_dec));
 	snprintf(out_buf, out_size,
-	         "{\"state\":\"%s\",\"positionMs\":%lld,\"durationMs\":%lld,"
-	         "\"measuredFps\":%.2f,\"framesDecoded\":%lld,\"framesRendered\":%lld,"
+	         "{\"state\":\"%s\",\"positionMs\":%lld,\"durationMs\":%lld,\"playbackClockMs\":%lld,"
+	         "\"measuredFps\":%.2f,\"sourceFps\":%.2f,\"decodedFps\":%.2f,\"presentedFps\":%.2f,"
+	         "\"framesDecoded\":%lld,\"framesRendered\":%lld,"
 	         "\"framesDropped\":%lld,\"decoderErrors\":%lld,"
+	         "\"decodeTimeMs\":%.2f,\"renderTimeMs\":%.2f,\"avgFrameTimeMs\":%.2f,\"maxFrameTimeMs\":%.2f,"
 	         "\"videoPacketQueue\":%d,\"videoFrameQueue\":%d,"
 	         "\"audioBufferBytes\":%zu,\"audioBufferCap\":%d,"
-	         "\"initTimeMs\":%.2f,\"rssBytes\":%lld,\"surfaceLost\":%s}",
-	         STATE_NAMES[st_i], (long long)pos, (long long)p->duration_ms,
-	         p->measured_fps, (long long)p->frames_decoded, (long long)p->frames_rendered,
+	         "\"initTimeMs\":%.2f,\"rssBytes\":%lld,"
+	         "\"surfaceLost\":%s,\"surfaceAttached\":%s,"
+	         "\"surfaceStatus\":\"%s\",\"eglStatus\":\"%s\","
+	         "\"decoderStatus\":\"%s\",\"glRenderer\":\"%s\","
+	         "\"failureStage\":\"%s\",\"lastError\":\"%s\"}",
+	         pv_state_name(p->state), (long long)pos, (long long)p->duration_ms, (long long)pos,
+	         p->measured_fps, src_fps, p->decoded_fps, p->measured_fps,
+	         (long long)p->frames_decoded, (long long)p->frames_rendered,
 	         (long long)p->frames_dropped, (long long)p->decoder_errors,
+	         p->last_decode_ms, p->last_render_ms, avg_ft, p->max_frame_time_ms,
 	         p->vpkt_count, p->vframe_count,
 	         p->pcm_count, PV_PCM_RING_BYTES,
-	         p->init_time_ms, (long long)rss, p->surface_lost ? "true" : "false");
+	         p->init_time_ms, (long long)rss,
+	         p->surface_lost ? "true" : "false",
+	         p->surface_attached ? "true" : "false",
+	         esc_surf, esc_egl, esc_dec, esc_ren, esc_stage, esc_err);
 	pthread_mutex_unlock(&p->mu);
 }

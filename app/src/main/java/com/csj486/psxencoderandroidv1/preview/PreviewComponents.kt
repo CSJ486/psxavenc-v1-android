@@ -84,6 +84,7 @@ fun PreviewVideoViewport(
     onSurfaceChanged: (Surface?) -> Unit,
     onOpenFile: () -> Unit,
     onToggleOverlay: () -> Unit,
+    onRetrySurface: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val info = state.mediaInfo
@@ -113,12 +114,13 @@ fun PreviewVideoViewport(
     ) {
         if (showVideoSurface) {
             AndroidView(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().testTag("preview_surface_view"),
                 factory = { ctx ->
                     SurfaceView(ctx).apply {
                         holder.addCallback(object : SurfaceHolder.Callback {
                             override fun surfaceCreated(holder: SurfaceHolder) {
-                                onSurfaceChanged(holder.surface)
+                                val s = holder.surface
+                                onSurfaceChanged(if (s != null && s.isValid) s else null)
                             }
 
                             override fun surfaceChanged(
@@ -127,7 +129,8 @@ fun PreviewVideoViewport(
                                 width: Int,
                                 height: Int
                             ) {
-                                onSurfaceChanged(holder.surface)
+                                val s = holder.surface
+                                onSurfaceChanged(if (s != null && s.isValid && width > 0 && height > 0) s else null)
                             }
 
                             override fun surfaceDestroyed(holder: SurfaceHolder) {
@@ -135,12 +138,18 @@ fun PreviewVideoViewport(
                             }
                         })
                     }
+                },
+                onRelease = { view ->
+                    val s = view.holder.surface
+                    if (s == null || !s.isValid) {
+                        onSurfaceChanged(null)
+                    }
                 }
             )
         }
 
         when {
-            state.playbackState == PreviewPlaybackState.LOADING -> {
+            state.playbackState.isLoading -> {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(10.dp))
@@ -263,18 +272,51 @@ fun PreviewVideoViewport(
             }
         }
 
-        if (state.stats.surfaceLost) {
+        val showSurfaceBanner = showVideoSurface && (
+            state.stats.surfaceLost ||
+                state.playbackState == PreviewPlaybackState.SURFACE_LOST ||
+                state.playbackState == PreviewPlaybackState.WAITING_FOR_SURFACE ||
+                state.stats.eglStatus == "ERROR" ||
+                state.stats.eglStatus == "CONTEXT_LOST"
+            )
+        if (showSurfaceBanner) {
+            val bannerText = when {
+                state.stats.eglStatus == "ERROR" || state.stats.eglStatus == "CONTEXT_LOST" ->
+                    stringResource(R.string.preview_surface_egl_error)
+                state.playbackState == PreviewPlaybackState.WAITING_FOR_SURFACE ->
+                    stringResource(R.string.preview_surface_waiting)
+                else -> stringResource(R.string.preview_surface_lost)
+            }
             Surface(
-                color = Color(0xCC000000),
-                shape = RoundedCornerShape(6.dp),
-                modifier = Modifier.align(Alignment.TopCenter).padding(8.dp)
+                color = Color(0xDD000000),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(8.dp)
+                    .testTag("preview_surface_banner")
             ) {
-                Text(
-                    text = stringResource(R.string.preview_surface_lost),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFFFFD54F),
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = bannerText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFFFD54F),
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    TextButton(
+                        onClick = onRetrySurface,
+                        modifier = Modifier.testTag("preview_retry_surface_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.preview_surface_reattach),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF80CBC4)
+                        )
+                    }
+                }
             }
         }
     }
@@ -380,10 +422,12 @@ fun PreviewTransportControls(
                 }
                 IconButton(
                     onClick = onTogglePlayPause,
-                    enabled = hasMedia && state.playbackState != PreviewPlaybackState.LOADING,
+                    enabled = hasMedia && !state.playbackState.isLoading,
                     modifier = Modifier.testTag("preview_play_pause_button")
                 ) {
-                    val isPlaying = state.playbackState == PreviewPlaybackState.PLAYING
+                    val isPlaying = state.playbackState == PreviewPlaybackState.PLAYING ||
+                        state.playbackState == PreviewPlaybackState.RESUMING ||
+                        state.playbackState == PreviewPlaybackState.BUFFERING
                     Icon(
                         imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = stringResource(
@@ -530,13 +574,28 @@ fun PreviewDiagnosticsCard(
                 }
             }
             MetaRow("Engine State", s.state.name)
-            MetaRow("Measured FPS", String.format(Locale.US, "%.2f fps", s.measuredFps))
+            MetaRow("Playback Clock", formatPreviewTimeMs(s.playbackClockMs))
+            MetaRow("Source FPS", if (s.sourceFps > 0.0) String.format(Locale.US, "%.2f fps", s.sourceFps) else "N/A")
+            MetaRow("Decoded FPS", String.format(Locale.US, "%.2f fps", s.decodedFps))
+            MetaRow("Presented FPS", String.format(Locale.US, "%.2f fps", s.presentedFps))
             MetaRow("Frames Decoded / Rendered", "${s.framesDecoded} / ${s.framesRendered}")
             MetaRow("Frames Dropped", "${s.framesDropped}")
+            MetaRow("Decode / Render Time", String.format(Locale.US, "%.2f / %.2f ms", s.decodeTimeMs, s.renderTimeMs))
+            MetaRow("Avg / Max Frame Time", String.format(Locale.US, "%.2f / %.2f ms", s.avgFrameTimeMs, s.maxFrameTimeMs))
             MetaRow("Decoder Errors", "${s.decoderErrors}")
             MetaRow("Audio Underruns", "${s.audioUnderruns}")
             MetaRow("Video Queues (Pkt / Frame)", "${s.videoPacketQueue} / ${s.videoFrameQueue}")
             MetaRow("Audio Ring Buffer", "${formatPreviewBytes(s.audioBufferBytes.toLong())} / ${formatPreviewBytes(s.audioBufferCap.toLong())}")
+            MetaRow("Surface Status", s.surfaceStatus)
+            MetaRow("EGL Status", s.eglStatus)
+            MetaRow("Decoder Status", s.decoderStatus)
+            MetaRow("GL Renderer", s.glRenderer)
+            if (s.failureStage.isNotBlank()) {
+                MetaRow("First Failure Stage", s.failureStage)
+            }
+            if (s.lastError.isNotBlank()) {
+                MetaRow("Last Error", s.lastError)
+            }
             MetaRow("Open Init Time", String.format(Locale.US, "%.1f ms", s.initTimeMs))
             MetaRow("Process RSS", formatPreviewBytes(s.rssBytes))
             if (state.settings.enableLogging && state.diagnosticLog.isNotEmpty()) {

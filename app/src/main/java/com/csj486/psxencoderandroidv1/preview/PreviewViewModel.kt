@@ -45,6 +45,23 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
 
     fun attachSurface(surface: Surface?) {
         controller.setSurface(surface)
+        if (surface != null && surface.isValid) {
+            _uiState.update { cur ->
+                if (cur.stats.surfaceLost) {
+                    cur.copy(stats = cur.stats.copy(surfaceLost = false, surfaceAttached = true, surfaceStatus = "ATTACHED"))
+                } else cur
+            }
+            val st = _uiState.value.playbackState
+            if (st == PreviewPlaybackState.SURFACE_LOST || st == PreviewPlaybackState.WAITING_FOR_SURFACE || st == PreviewPlaybackState.PLAYING) {
+                startPolling()
+            }
+        }
+    }
+
+    fun retrySurface() {
+        controller.reattachSurface()
+        appendLog("Retrying video surface / EGL attachment…")
+        startPolling()
     }
 
     fun openUri(uri: Uri, addToPlaylist: Boolean = true, manualOverride: PreviewManualConfig? = null) {
@@ -217,9 +234,12 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
         val state = _uiState.value
         val info = state.mediaInfo ?: return
         when (state.playbackState) {
-            PreviewPlaybackState.PLAYING -> pause()
+            PreviewPlaybackState.PLAYING,
+            PreviewPlaybackState.SURFACE_LOST,
+            PreviewPlaybackState.WAITING_FOR_SURFACE -> pause()
             PreviewPlaybackState.PAUSED -> resume()
             PreviewPlaybackState.OPENED,
+            PreviewPlaybackState.READY,
             PreviewPlaybackState.STOPPED,
             PreviewPlaybackState.COMPLETED -> startPlaybackInternal(info)
             else -> Unit
@@ -255,7 +275,8 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun pause() {
-        if (_uiState.value.playbackState != PreviewPlaybackState.PLAYING) return
+        val st = _uiState.value.playbackState
+        if (st != PreviewPlaybackState.PLAYING && st != PreviewPlaybackState.SURFACE_LOST && st != PreviewPlaybackState.WAITING_FOR_SURFACE) return
         controller.pause()
         _uiState.update { it.copy(playbackState = PreviewPlaybackState.PAUSED) }
     }
@@ -464,10 +485,25 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
             while (true) {
                 val stats = controller.pollStats()
                 val cur = _uiState.value
+                val nextUiState = when (stats.state) {
+                    PreviewPlaybackState.PLAYING,
+                    PreviewPlaybackState.SURFACE_LOST,
+                    PreviewPlaybackState.WAITING_FOR_SURFACE,
+                    PreviewPlaybackState.BUFFERING,
+                    PreviewPlaybackState.RESUMING -> stats.state
+                    PreviewPlaybackState.ERROR -> PreviewPlaybackState.ERROR
+                    else -> cur.playbackState
+                }
                 _uiState.update {
                     it.copy(
                         stats = stats,
-                        positionMs = if (stats.positionMs > 0L || it.playbackState == PreviewPlaybackState.PLAYING) {
+                        playbackState = nextUiState,
+                        errorMessage = if (stats.state == PreviewPlaybackState.ERROR && stats.lastError.isNotBlank()) {
+                            stats.lastError
+                        } else {
+                            it.errorMessage
+                        },
+                        positionMs = if (stats.positionMs > 0L || nextUiState == PreviewPlaybackState.PLAYING) {
                             stats.positionMs
                         } else {
                             it.positionMs
@@ -487,7 +523,16 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
                     }
                     break
                 }
-                if (cur.playbackState != PreviewPlaybackState.PLAYING) break
+                if (stats.state == PreviewPlaybackState.ERROR) {
+                    appendLog("Playback error (${stats.failureStage}): ${stats.lastError}")
+                    break
+                }
+                val keepPolling = nextUiState == PreviewPlaybackState.PLAYING ||
+                    nextUiState == PreviewPlaybackState.SURFACE_LOST ||
+                    nextUiState == PreviewPlaybackState.WAITING_FOR_SURFACE ||
+                    nextUiState == PreviewPlaybackState.BUFFERING ||
+                    nextUiState == PreviewPlaybackState.RESUMING
+                if (!keepPolling) break
                 delay(200L)
             }
         }

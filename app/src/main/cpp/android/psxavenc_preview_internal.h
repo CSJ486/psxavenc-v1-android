@@ -24,6 +24,7 @@
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libswresample/swresample.h>
+#include <libswscale/swscale.h>
 #include <pthread.h>
 
 #define PV_VPKT_CAP 8
@@ -32,12 +33,20 @@
 
 typedef enum {
 	PV_STATE_IDLE = 0,
-	PV_STATE_OPENED = 1,
-	PV_STATE_PLAYING = 2,
-	PV_STATE_PAUSED = 3,
-	PV_STATE_STOPPED = 4,
-	PV_STATE_COMPLETED = 5,
-	PV_STATE_ERROR = 6
+	PV_STATE_OPENING_FILE = 1,
+	PV_STATE_DETECTING_STREAMS = 2,
+	PV_STATE_INITIALIZING_DECODER = 3,
+	PV_STATE_WAITING_FOR_SURFACE = 4,
+	PV_STATE_READY = 5,
+	PV_STATE_PLAYING = 6,
+	PV_STATE_PAUSED = 7,
+	PV_STATE_RESUMING = 8,
+	PV_STATE_BUFFERING = 9,
+	PV_STATE_COMPLETED = 10,
+	PV_STATE_ERROR = 11,
+	PV_STATE_STOPPED = 12,
+	PV_STATE_SURFACE_LOST = 13,
+	PV_STATE_OPENED = PV_STATE_READY
 } pv_state_t;
 
 typedef struct {
@@ -66,6 +75,7 @@ typedef struct {
 
 struct psx_preview_s {
 	pthread_mutex_t mu;
+	pthread_mutex_t gl_mu;
 	pthread_cond_t cv_vpkt_not_full;
 	pthread_cond_t cv_vpkt_not_empty;
 	pthread_cond_t cv_vframe_not_full;
@@ -82,6 +92,7 @@ struct psx_preview_s {
 	bool seek_req;
 	int64_t seek_target_ms;
 	bool threads_running;
+	bool resume_after_surface;
 
 	pthread_t demux_th;
 	pthread_t vdec_th;
@@ -100,6 +111,8 @@ struct psx_preview_s {
 	char video_codec[32];
 	char audio_codec[32];
 	char error_msg[256];
+	char failure_stage[48];
+	char decoder_status[64];
 	int width;
 	int height;
 	int fps_num;
@@ -125,10 +138,19 @@ struct psx_preview_s {
 	float volume;
 	bool muted;
 
-	/* Renderer */
+	/* Renderer & surface lifecycle */
 	psx_gl_renderer_t *gl;
 	ANativeWindow *pending_window;
+	uint64_t surface_gen;
+	uint64_t pending_surface_gen;
 	bool window_dirty;
+	bool surface_attached;
+	bool surface_lost;
+	double surface_lost_since_sec;
+
+	/* Last presented frame retained for instant redraw on surface recreation */
+	pv_vframe_t last_vframe;
+	bool has_last_vframe;
 
 	/* FFmpeg demux/decode context (optional) */
 	AVFormatContext *ff_fmt;
@@ -138,6 +160,12 @@ struct psx_preview_s {
 	AVCodecContext *ff_v_ctx;
 	AVCodecContext *ff_a_ctx;
 	struct SwrContext *ff_swr;
+	struct SwsContext *ff_sws;
+	int ff_sws_w;
+	int ff_sws_h;
+	int ff_sws_fmt;
+	uint8_t *ff_pcm_scratch;
+	size_t ff_pcm_scratch_cap;
 	AVFrame *ff_v_frame;
 	AVFrame *ff_a_frame;
 
@@ -171,11 +199,18 @@ struct psx_preview_s {
 	double fps_window_start_sec;
 	int fps_window_frames;
 	double measured_fps;
+	double dec_fps_window_start_sec;
+	int dec_fps_window_frames;
+	double decoded_fps;
+	double last_decode_ms;
+	double last_render_ms;
+	double frame_time_sum_ms;
+	double max_frame_time_ms;
+	int64_t frame_time_samples;
 	int64_t frames_decoded;
 	int64_t frames_rendered;
 	int64_t frames_dropped;
 	int64_t decoder_errors;
-	bool surface_lost;
 };
 
 double pv_monotonic_sec(void);
@@ -184,11 +219,13 @@ int pv_pcm_push_locked(psx_preview_t *p, const uint8_t *data, size_t len);
 int pv_vpkt_push_locked(psx_preview_t *p, const uint8_t *data, size_t len, int64_t pts_ms, int w, int h, AVPacket *ff_pkt);
 void pv_clear_queues_locked(psx_preview_t *p);
 bool pv_ensure_vframe_buf(pv_vframe_t *vf, int w, int h);
+const char *pv_state_name(pv_state_t st);
 
 /* FFmpeg fallback demux/decode helpers */
 bool pv_ff_open(psx_preview_t *p, int fd, const char *name_hint);
 void pv_ff_close(psx_preview_t *p);
 void pv_ff_demux_loop(psx_preview_t *p);
 bool pv_ff_decode_video_pkt(psx_preview_t *p, AVPacket *pkt, pv_vframe_t *out_vf);
+bool pv_ff_receive_next_video_frame(psx_preview_t *p, pv_vframe_t *out_vf);
 
 #endif /* PSXAVENC_PREVIEW_INTERNAL_H */

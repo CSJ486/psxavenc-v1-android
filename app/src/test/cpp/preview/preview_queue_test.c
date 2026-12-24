@@ -18,11 +18,23 @@
 
 /* Mock GLES2 renderer stubs for headless host C unit testing */
 struct psx_gl_renderer_s {
-	int dummy;
+	bool attached;
+	uint64_t gen;
+	int render_count;
+	bool fail_next_set;
+	char surface_status[32];
+	char egl_status[32];
+	char renderer_name[64];
+	char last_error[128];
 };
 
 psx_gl_renderer_t *psx_gl_create(void) {
 	psx_gl_renderer_t *gl = (psx_gl_renderer_t *)calloc(1, sizeof(psx_gl_renderer_t));
+	if (gl) {
+		snprintf(gl->surface_status, sizeof(gl->surface_status), "NONE");
+		snprintf(gl->egl_status, sizeof(gl->egl_status), "UNINIT");
+		snprintf(gl->renderer_name, sizeof(gl->renderer_name), "MockGLES2");
+	}
 	return gl;
 }
 
@@ -30,10 +42,32 @@ void psx_gl_destroy(psx_gl_renderer_t *gl) {
 	free(gl);
 }
 
-bool psx_gl_set_window(psx_gl_renderer_t *gl, ANativeWindow *window) {
-	(void)gl;
-	(void)window;
+bool psx_gl_set_window_gen(psx_gl_renderer_t *gl, ANativeWindow *window, uint64_t surface_gen) {
+	if (!gl) return false;
+	gl->gen = surface_gen;
+	if (!window) {
+		gl->attached = false;
+		snprintf(gl->surface_status, sizeof(gl->surface_status), "NONE");
+		snprintf(gl->egl_status, sizeof(gl->egl_status), "NO_SURFACE");
+		return true;
+	}
+	if (gl->fail_next_set) {
+		gl->fail_next_set = false;
+		gl->attached = false;
+		snprintf(gl->surface_status, sizeof(gl->surface_status), "ERROR");
+		snprintf(gl->egl_status, sizeof(gl->egl_status), "ERROR");
+		snprintf(gl->last_error, sizeof(gl->last_error), "Mock EGL failure");
+		return false;
+	}
+	gl->attached = true;
+	snprintf(gl->surface_status, sizeof(gl->surface_status), "ATTACHED");
+	snprintf(gl->egl_status, sizeof(gl->egl_status), "READY");
+	gl->last_error[0] = '\0';
 	return true;
+}
+
+bool psx_gl_set_window(psx_gl_renderer_t *gl, ANativeWindow *window) {
+	return psx_gl_set_window_gen(gl, window, gl ? gl->gen + 1 : 1);
 }
 
 bool psx_gl_render_yuv420p(psx_gl_renderer_t *r,
@@ -44,8 +78,13 @@ bool psx_gl_render_yuv420p(psx_gl_renderer_t *r,
                            int scale_mode,
                            bool full_range,
                            bool *out_surface_lost) {
-	(void)r; (void)y; (void)y_stride; (void)u; (void)u_stride; (void)v; (void)v_stride;
+	(void)y; (void)y_stride; (void)u; (void)u_stride; (void)v; (void)v_stride;
 	(void)width; (void)height; (void)scale_mode; (void)full_range;
+	if (!r || !r->attached) {
+		if (out_surface_lost) *out_surface_lost = true;
+		return false;
+	}
+	r->render_count++;
 	if (out_surface_lost) *out_surface_lost = false;
 	return true;
 }
@@ -62,6 +101,26 @@ int psx_gl_get_surface_width(const psx_gl_renderer_t *r) {
 int psx_gl_get_surface_height(const psx_gl_renderer_t *r) {
 	(void)r;
 	return 240;
+}
+
+bool psx_gl_is_ready(const psx_gl_renderer_t *r) {
+	return r && r->attached;
+}
+
+const char *psx_gl_get_surface_status(const psx_gl_renderer_t *r) {
+	return r ? r->surface_status : "NONE";
+}
+
+const char *psx_gl_get_egl_status(const psx_gl_renderer_t *r) {
+	return r ? r->egl_status : "UNINIT";
+}
+
+const char *psx_gl_get_renderer_name(const psx_gl_renderer_t *r) {
+	return r ? r->renderer_name : "unknown";
+}
+
+const char *psx_gl_get_last_error(const psx_gl_renderer_t *r) {
+	return r ? r->last_error : "";
 }
 
 /* 1. Invalid handle guards and NULL safety */
@@ -421,6 +480,171 @@ static void test_error_recovery_corrupt_files(void) {
 	printf("  -> PASSED: Corrupted stream gracefully rejected with state=ERROR and descriptive error json.\n");
 }
 
+/* 9. Surface state machine & extended diagnostics JSON */
+static void test_surface_state_and_diagnostics_json(void) {
+	printf("[TEST 9/12] Running surface state machine and extended diagnostics JSON test...\n");
+	psx_preview_t *p = psx_preview_create();
+	assert(p != NULL);
+
+	/* Simulate surface loss while playing and verify stats JSON emits full diagnostics */
+	pthread_mutex_lock(&p->mu);
+	p->has_video = true;
+	p->state = PV_STATE_SURFACE_LOST;
+	p->surface_lost = true;
+	p->surface_attached = false;
+	snprintf(p->failure_stage, sizeof(p->failure_stage), "SURFACE_LOST");
+	snprintf(p->error_msg, sizeof(p->error_msg), "Surface destroyed");
+	pthread_mutex_unlock(&p->mu);
+
+	char stats[2048] = {0};
+	psx_preview_get_stats_json(p, stats, sizeof(stats));
+	assert(strstr(stats, "\"state\":\"SURFACE_LOST\"") != NULL);
+	assert(strstr(stats, "\"surfaceLost\":true") != NULL);
+	assert(strstr(stats, "\"surfaceAttached\":false") != NULL);
+	assert(strstr(stats, "\"decodedFps\":") != NULL);
+	assert(strstr(stats, "\"presentedFps\":") != NULL);
+	assert(strstr(stats, "\"decodeTimeMs\":") != NULL);
+	assert(strstr(stats, "\"renderTimeMs\":") != NULL);
+	assert(strstr(stats, "\"eglStatus\":") != NULL);
+	assert(strstr(stats, "\"glRenderer\":\"MockGLES2\"") != NULL);
+	assert(strstr(stats, "\"failureStage\":\"SURFACE_LOST\"") != NULL);
+
+	/* Clear surface_lost state directly via detach/reattach transition helper */
+	psx_preview_set_window(p, NULL);
+	assert(!p->surface_attached);
+
+	psx_preview_destroy(p);
+	printf("  -> PASSED: Surface state machine & full diagnostics JSON verified.\n");
+}
+
+/* 10. Unsupported BS version rejection */
+static void test_unsupported_bs_version_rejected(void) {
+	printf("[TEST 10/12] Running unsupported BS version rejection test...\n");
+	uint8_t bad_bs[32];
+	memset(bad_bs, 0, sizeof(bad_bs));
+	bad_bs[2] = 0x00;
+	bad_bs[3] = 0x38;
+	bad_bs[4] = 0x04;
+	bad_bs[6] = 0x09; /* Unsupported BS v9 */
+
+	uint8_t y[16 * 16], u[8 * 8], v[8 * 8];
+	int bs_ver = 0;
+	char err[128] = {0};
+	bool ok = psxdec_mdec_decode_bs_to_yuv420p(bad_bs, sizeof(bad_bs), 16, 16,
+	                                            y, 16, u, 8, v, 8, &bs_ver, err, sizeof(err));
+	assert(!ok);
+	assert(bs_ver == 9);
+	assert(strstr(err, "Unsupported BS version") != NULL);
+
+	/* Also verify SBS open rejects unsupported BS version cleanly with failureStage */
+	char temp_path[] = "/tmp/psx_test_badbs_XXXXXX";
+	int fd = mkstemp(temp_path);
+	assert(fd >= 0);
+	assert(write(fd, bad_bs, sizeof(bad_bs)) == (ssize_t)sizeof(bad_bs));
+	lseek(fd, 0, SEEK_SET);
+
+	psx_preview_t *p = psx_preview_create();
+	assert(!psx_preview_open_fd(p, fd, "bad_v9.sbs", NULL));
+	assert(p->state == PV_STATE_ERROR);
+	char info[2048] = {0};
+	psx_preview_get_info_json(p, info, sizeof(info));
+	assert(strstr(info, "\"failureStage\":\"BS_VERSION\"") != NULL);
+
+	psx_preview_destroy(p);
+	close(fd);
+	unlink(temp_path);
+	printf("  -> PASSED: Unsupported BS versions cleanly rejected with BS_VERSION failure stage.\n");
+}
+
+/* 11. Synthetic FOREST.STR-equivalent STRCD (2352B Mode 2, A/V interleaved) probe test */
+static void test_synthetic_strcd_forest_equivalent_probe(void) {
+	printf("[TEST 11/12] Running synthetic FOREST.STR-equivalent STRCD probe test...\n");
+	char temp_path[] = "/tmp/psx_test_strcd_XXXXXX";
+	int fd = mkstemp(temp_path);
+	assert(fd >= 0);
+
+	/* Build 60 sectors (~0.4s at 150 sec/s): 2 video chunks per frame + 1 XA audio sector every 8 sectors */
+	const int total_sectors = 60;
+	uint8_t sec[2352];
+	static const uint8_t sync[12] = { 0x00,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x00 };
+	int frame_no = 0;
+	for (int s = 0; s < total_sectors; s++) {
+		memset(sec, 0, sizeof(sec));
+		memcpy(sec, sync, 12);
+		sec[15] = 0x02; /* Mode 2 */
+		if (s % 8 == 7) {
+			/* XA Audio sector: 37.8 kHz stereo 4-bit */
+			sec[16 + 2] = 0x04 | 0x40; /* AUDIO | RT */
+			sec[16 + 3] = 0x01;        /* stereo, 37.8kHz, 4-bit */
+			memcpy(sec + 20, sec + 16, 4);
+		} else {
+			/* Video MDEC sector */
+			int chunk_idx = (s % 5 == 0) ? 0 : 1;
+			sec[16 + 2] = 0x08 | 0x40; /* DATA | RT */
+			memcpy(sec + 20, sec + 16, 4);
+			uint8_t *sh = sec + 24;
+			sh[0] = 0x60; sh[1] = 0x01; sh[2] = 0x01; sh[3] = 0x80;
+			sh[4] = (uint8_t)(chunk_idx & 0xFF);
+			sh[6] = 0x02; /* 2 chunks per frame */
+			sh[8] = (uint8_t)(frame_no & 0xFF);
+			sh[16] = 0x40; sh[17] = 0x01; /* 320 */
+			sh[18] = 0xF0; sh[19] = 0x00; /* 240 */
+			sh[23] = 0x38;
+			sh[24] = 0x04;
+			sh[26] = 0x02; /* BS v2 */
+			if (chunk_idx == 1) frame_no++;
+		}
+		assert(write(fd, sec, sizeof(sec)) == (ssize_t)sizeof(sec));
+	}
+	lseek(fd, 0, SEEK_SET);
+
+	psx_preview_t *p = psx_preview_create();
+	assert(psx_preview_open_fd(p, fd, "FOREST_synth.STR", NULL));
+	assert(p->has_video);
+	assert(p->has_audio);
+	assert(p->width == 320 && p->height == 240);
+	assert(p->bs_version == 2);
+	assert(p->sector_size == 2352);
+	assert(p->state == PV_STATE_WAITING_FOR_SURFACE);
+
+	char info[2048] = {0};
+	psx_preview_get_info_json(p, info, sizeof(info));
+	assert(strstr(info, "\"formatName\":\"PSX STRCD\"") != NULL);
+	assert(strstr(info, "\"width\":320") != NULL);
+	assert(strstr(info, "\"height\":240") != NULL);
+
+	psx_preview_destroy(p);
+	close(fd);
+	unlink(temp_path);
+	printf("  -> PASSED: Synthetic STRCD (2352B, 320x240 BS v2 + XA audio) detected and probed cleanly.\n");
+}
+
+/* 12. Optimized MDEC BS v2 sparse IDCT & AC LUT decode safety test */
+static void test_mdec_sparse_idct_decode(void) {
+	printf("[TEST 12/12] Running optimized MDEC BS v2 sparse IDCT & AC LUT decode test...\n");
+	/* Minimal valid 16x16 BS v2 frame: header + 6 DC-only blocks with EOB (0x2) */
+	uint8_t bs[64];
+	memset(bs, 0, sizeof(bs));
+	bs[2] = 0x00;
+	bs[3] = 0x38;
+	bs[4] = 0x01; /* quant_scale = 1 */
+	bs[6] = 0x02; /* BS v2 */
+	/* Fill remaining bitstream with 0xAAAA so every read hits valid EOB bits safely */
+	for (size_t i = 8; i < sizeof(bs); i++) bs[i] = 0xAA;
+
+	uint8_t y[16 * 16], u[8 * 8], v[8 * 8];
+	memset(y, 0, sizeof(y));
+	memset(u, 0, sizeof(u));
+	memset(v, 0, sizeof(v));
+	int bv = 0;
+	char err[128] = {0};
+	bool ok = psxdec_mdec_decode_bs_to_yuv420p(bs, sizeof(bs), 16, 16,
+	                                            y, 16, u, 8, v, 8, &bv, err, sizeof(err));
+	assert(ok);
+	assert(bv == 2);
+	printf("  -> PASSED: Optimized MDEC BS v2 decoder produced YUV420P planes cleanly with zero errors.\n");
+}
+
 int main(void) {
 	printf("=================================================================\n");
 	printf("PSX Preview Native Decoder C Unit Test Suite (Host & CI)\n");
@@ -434,9 +658,13 @@ int main(void) {
 	test_multithreaded_producer_consumer_concurrency();
 	test_cancellation_propagation();
 	test_error_recovery_corrupt_files();
+	test_surface_state_and_diagnostics_json();
+	test_unsupported_bs_version_rejected();
+	test_synthetic_strcd_forest_equivalent_probe();
+	test_mdec_sparse_idct_decode();
 
 	printf("=================================================================\n");
-	printf("ALL 8 NATIVE PREVIEW DECODER UNIT TESTS PASSED SUCCESSFULLY!\n");
+	printf("ALL 12 NATIVE PREVIEW DECODER UNIT TESTS PASSED SUCCESSFULLY!\n");
 	printf("=================================================================\n");
 	return 0;
 }

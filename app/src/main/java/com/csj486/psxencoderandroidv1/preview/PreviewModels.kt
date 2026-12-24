@@ -6,12 +6,26 @@ import java.util.Locale
 enum class PreviewPlaybackState {
     IDLE,
     LOADING,
+    OPENING_FILE,
+    DETECTING_STREAMS,
+    INITIALIZING_DECODER,
+    WAITING_FOR_SURFACE,
+    READY,
     OPENED,
     PLAYING,
     PAUSED,
+    RESUMING,
+    BUFFERING,
     STOPPED,
     COMPLETED,
-    ERROR
+    SURFACE_LOST,
+    ERROR;
+
+    val isLoading: Boolean
+        get() = this == LOADING || this == OPENING_FILE || this == DETECTING_STREAMS || this == INITIALIZING_DECODER
+
+    val isReady: Boolean
+        get() = this == READY || this == OPENED
 }
 
 enum class PreviewScaleMode(val nativeValue: Int, val label: String) {
@@ -61,6 +75,7 @@ data class PreviewManualConfig(
 data class PreviewMediaInfo(
     val ok: Boolean = false,
     val error: String = "",
+    val failureStage: String = "",
     val fileName: String = "",
     val formatName: String = "",
     val psxFormatId: Int = -1,
@@ -109,11 +124,19 @@ data class PreviewStats(
     val state: PreviewPlaybackState = PreviewPlaybackState.IDLE,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
+    val playbackClockMs: Long = 0L,
     val measuredFps: Double = 0.0,
+    val sourceFps: Double = 0.0,
+    val decodedFps: Double = 0.0,
+    val presentedFps: Double = 0.0,
     val framesDecoded: Long = 0L,
     val framesRendered: Long = 0L,
     val framesDropped: Long = 0L,
     val decoderErrors: Long = 0L,
+    val decodeTimeMs: Double = 0.0,
+    val renderTimeMs: Double = 0.0,
+    val avgFrameTimeMs: Double = 0.0,
+    val maxFrameTimeMs: Double = 0.0,
     val audioUnderruns: Int = 0,
     val videoPacketQueue: Int = 0,
     val videoFrameQueue: Int = 0,
@@ -121,7 +144,14 @@ data class PreviewStats(
     val audioBufferCap: Int = 0,
     val initTimeMs: Double = 0.0,
     val rssBytes: Long = 0L,
-    val surfaceLost: Boolean = false
+    val surfaceLost: Boolean = false,
+    val surfaceAttached: Boolean = false,
+    val surfaceStatus: String = "NONE",
+    val eglStatus: String = "UNINIT",
+    val decoderStatus: String = "IDLE",
+    val glRenderer: String = "unknown",
+    val failureStage: String = "",
+    val lastError: String = ""
 )
 
 data class PreviewPlaylistItem(

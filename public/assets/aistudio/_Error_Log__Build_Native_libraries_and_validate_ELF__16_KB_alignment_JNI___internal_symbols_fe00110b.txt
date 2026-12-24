@@ -1,0 +1,400 @@
+﻿2026-12-24T09:40:10.6737369Z ##[group]Run set -euo pipefail
+set -euo pipefail
+chmod +x gradlew tools/check-elf-alignment.sh tools/verify-native-libs.sh
+./gradlew :app:stripDebugDebugSymbols -PforceNativeBuild=true --no-daemon
+./tools/check-elf-alignment.sh app/build/intermediates/stripped_native_libs/debug
+./tools/verify-native-libs.sh \
+  --stripped-dir app/build/intermediates/stripped_native_libs/debug \
+  --unstripped-dir app/build/intermediates/merged_native_libs/debug \
+  --output-dir dist-artifacts/native-libs
+{
+  echo "### Native Library Build & Verification (\`libpsxavenc.so\`)"
+  echo '```text'
+  cat dist-artifacts/native-libs/VALIDATION_REPORT.txt
+  echo '```'
+} >> "${GITHUB_STEP_SUMMARY}"
+(cd dist-artifacts/native-libs && zip -r ../psxavenc-android-native-libraries.zip .)
+unzip -l dist-artifacts/psxavenc-android-native-libraries.zip
+shell: /usr/bin/bash -e {0}
+env:
+  FFMPEG_VERSION: 8.0.1
+  ANDROID_API_LEVEL: 23
+  NDK_VERSION: 30.0.16248370
+  CMAKE_VERSION: 3.22.1
+  BUILD_TOOLS_VERSION: 36.0.0
+  COMPILE_SDK_VERSION: 36
+  JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/21.0.13-2/x64
+  JAVA_HOME_21_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/21.0.13-2/x64
+  GRADLE_ACTION_ID: gradle/actions/setup-gradle
+  GRADLE_USER_HOME: /home/runner/.gradle
+  GRADLE_BUILD_ACTION_SETUP_COMPLETED: true
+  GRADLE_BUILD_ACTION_CACHE_RESTORED: true
+  DEVELOCITY_INJECTION_INIT_SCRIPT_NAME: gradle-actions.inject-develocity.init.gradle
+  DEVELOCITY_INJECTION_CUSTOM_VALUE: gradle-actions
+  GITHUB_DEPENDENCY_GRAPH_ENABLED: false
+  ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+  ANDROID_HOME: /usr/local/lib/android/sdk
+  ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/30.0.16248370
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.3.1/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+Calculating task graph as no cached configuration is available for tasks: :app:stripDebugDebugSymbols
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:configureCMakeDebug[x86]
+> Task :app:configureCMakeDebug[arm64-v8a]
+> Task :app:configureCMakeDebug[x86_64]
+> Task :app:configureCMakeDebug[armeabi-v7a]
+
+> Task :app:buildCMakeDebug[x86]
+C/C++: ninja: Entering directory `/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/.cxx/Debug/2m3e664v/x86'
+C/C++: /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/psxavenc-adp/psxavenc/mdec.c:261:67: warning: unused parameter 'codec' [-Wunused-parameter]
+C/C++:   261 | static void init_dct_data(mdec_encoder_state_t *state, bs_codec_t codec) {
+C/C++:       |                                                                   ^
+C/C++: 1 warning generated.
+C/C++: /usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=i686-none-linux-android23 --sysroot=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DPSXAVENC_ABI=\"x86\" -DPSXAVENC_FFMPEG_VERSION=\"8.0.1\" -DPSXAVENC_UPSTREAM_COMMIT=\"d014a2f322238f31ae46304f37f6dc69241372a6\" -D_FILE_OFFSET_BITS=64 -D_POSIX_C_SOURCE=201112L -Dpsxavenc_EXPORTS -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/psxavenc-adp/psxavenc -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/psxavenc-adp/libpsxav -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/x86/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -mstackrealign -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security -std=c11 -O2 -Werror=implicit-function-declaration -fno-limit-debug-info  -fPIC -O2 -fvisibility=hidden -ffunction-sections -fdata-sections -Wall -Wextra -Werror=implicit-function-declaration -std=c11 -MD -MT CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o -MF CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o.d -o CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o -c /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c
+C/C++: /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:105:2: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+C/C++:   105 |         PSX_LOGE("GL %s", r->last_error);
+C/C++:       |         ^
+C/C++: /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:112:3: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+C/C++:   112 |                 PSX_LOGE("GL %s", r->last_error);
+C/C++:       |                 ^
+C/C++: /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:123:3: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+C/C++:   123 |                 PSX_LOGE("GL %s", r->last_error);
+C/C++:       |                 ^
+C/C++: /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:211:4: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+C/C++:   211 |                         PSX_LOGE("GL %s", r->last_error);
+C/C++:       |                         ^
+C/C++: 4 errors generated.
+C/C++: /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_psxdec.c:275:20: warning: unused function 'br_skip' [-Wunused-function]
+C/C++:   275 | static inline void br_skip(bs_reader_t *br, int n) {
+C/C++:       |                    ^~~~~~~
+C/C++: 1 warning generated.
+
+> Task :app:buildCMakeDebug[armeabi-v7a] FAILED
+C/C++: ninja: Entering directory `/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/.cxx/Debug/2m3e664v/armeabi-v7a'
+C/C++: /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/psxavenc-adp/psxavenc/mdec.c:261:67: warning: unused parameter 'codec' [-Wunused-parameter]
+C/C++:   261 | static void init_dct_data(mdec_encoder_state_t *state, bs_codec_t codec) {
+C/C++:       |                                                                   ^
+C/C++: 1 warning generated.
+C/C++: /usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=armv7-none-linux-androideabi23 --sysroot=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DPSXAVENC_ABI=\"armeabi-v7a\" -DPSXAVENC_FFMPEG_VERSION=\"8.0.1\" -DPSXAVENC_UPSTREAM_COMMIT=\"d014a2f322238f31ae46304f37f6dc69241372a6\" -D_FILE_OFFSET_BITS=64 -D_POSIX_C_SOURCE=201112L -Dpsxavenc_EXPORTS -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/psxavenc-adp/psxavenc -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/psxavenc-adp/libpsxav -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/armeabi-v7a/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -march=armv7-a -mthumb -Wformat -Werror=format-security -std=c11 -O2 -Werror=implicit-function-declaration -fno-limit-debug-info  -fPIC -O2 -fvisibility=hidden -ffunction-sections -fdata-sections -Wall -Wextra -Werror=implicit-function-declaration -std=c11 -MD -MT CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o -MF CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o.d -o CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o -c /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c
+C/C++: /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:105:2: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+C/C++:   105 |         PSX_LOGE("GL %s", r->last_error);
+C/C++:       |         ^
+C/C++: /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:112:3: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+C/C++:   112 |                 PSX_LOGE("GL %s", r->last_error);
+C/C++:       |                 ^
+C/C++: /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:123:3: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+C/C++:   123 |                 PSX_LOGE("GL %s", r->last_error);
+C/C++:       |                 ^
+C/C++: /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:211:4: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+C/C++:   211 |                         PSX_LOGE("GL %s", r->last_error);
+C/C++:       |                         ^
+C/C++: 4 errors generated.
+C/C++: /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_psxdec.c:275:20: warning: unused function 'br_skip' [-Wunused-function]
+C/C++:   275 | static inline void br_skip(bs_reader_t *br, int n) {
+C/C++:       |                    ^~~~~~~
+C/C++: 1 warning generated.
+
+> Task :app:buildCMakeDebug[arm64-v8a]
+C/C++: ninja: Entering directory `/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/.cxx/Debug/2m3e664v/arm64-v8a'
+C/C++: /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/psxavenc-adp/psxavenc/mdec.c:261:67: warning: unused parameter 'codec' [-Wunused-parameter]
+C/C++:   261 | static void init_dct_data(mdec_encoder_state_t *state, bs_codec_t codec) {
+C/C++:       |                                                                   ^
+C/C++: 1 warning generated.
+C/C++: /usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=aarch64-none-linux-android23 --sysroot=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DPSXAVENC_ABI=\"arm64-v8a\" -DPSXAVENC_FFMPEG_VERSION=\"8.0.1\" -DPSXAVENC_UPSTREAM_COMMIT=\"d014a2f322238f31ae46304f37f6dc69241372a6\" -D_FILE_OFFSET_BITS=64 -D_POSIX_C_SOURCE=201112L -Dpsxavenc_EXPORTS -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/psxavenc-adp/psxavenc -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/psxavenc-adp/libpsxav -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/arm64-v8a/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security -std=c11 -O2 -Werror=implicit-function-declaration -fno-limit-debug-info  -fPIC -O2 -fvisibility=hidden -ffunction-sections -fdata-sections -Wall -Wextra -Werror=implicit-function-declaration -std=c11 -MD -MT CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o -MF CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o.d -o CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o -c /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c
+C/C++: /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:105:2: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+C/C++:   105 |         PSX_LOGE("GL %s", r->last_error);
+C/C++:       |         ^
+C/C++: /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:112:3: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+C/C++:   112 |                 PSX_LOGE("GL %s", r->last_error);
+C/C++:       |                 ^
+C/C++: /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:123:3: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+C/C++:   123 |                 PSX_LOGE("GL %s", r->last_error);
+C/C++:       |                 ^
+C/C++: /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:211:4: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+C/C++:   211 |                         PSX_LOGE("GL %s", r->last_error);
+C/C++:       |                         ^
+C/C++: 4 errors generated.
+C/C++: /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_psxdec.c:275:20: warning: unused function 'br_skip' [-Wunused-function]
+C/C++:   275 | static inline void br_skip(bs_reader_t *br, int n) {
+C/C++:       |                    ^~~~~~~
+C/C++: 1 warning generated.
+
+> Task :app:buildCMakeDebug[arm64-v8a] FAILED
+
+> Task :app:buildCMakeDebug[x86_64]
+C/C++: ninja: Entering directory `/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/.cxx/Debug/2m3e664v/x86_64'
+C/C++: /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/psxavenc-adp/psxavenc/mdec.c:261:67: warning: unused parameter 'codec' [-Wunused-parameter]
+C/C++:   261 | static void init_dct_data(mdec_encoder_state_t *state, bs_codec_t codec) {
+C/C++:       |                                                                   ^
+C/C++: 1 warning generated.
+C/C++: /usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=x86_64-none-linux-android23 --sysroot=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DPSXAVENC_ABI=\"x86_64\" -DPSXAVENC_FFMPEG_VERSION=\"8.0.1\" -DPSXAVENC_UPSTREAM_COMMIT=\"d014a2f322238f31ae46304f37f6dc69241372a6\" -D_FILE_OFFSET_BITS=64 -D_POSIX_C_SOURCE=201112L -Dpsxavenc_EXPORTS -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/psxavenc-adp/psxavenc -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/psxavenc-adp/libpsxav -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/x86_64/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security -std=c11 -O2 -Werror=implicit-function-declaration -fno-limit-debug-info  -fPIC -O2 -fvisibility=hidden -ffunction-sections -fdata-sections -Wall -Wextra -Werror=implicit-function-declaration -std=c11 -MD -MT CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o -MF CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o.d -o CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o -c /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c
+C/C++: /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:105:2: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+C/C++:   105 |         PSX_LOGE("GL %s", r->last_error);
+C/C++:       |         ^
+C/C++: /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:112:3: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+C/C++:   112 |                 PSX_LOGE("GL %s", r->last_error);
+C/C++:       |                 ^
+C/C++: /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:123:3: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+C/C++:   123 |                 PSX_LOGE("GL %s", r->last_error);
+C/C++:       |                 ^
+C/C++: /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:211:4: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+C/C++:   211 |                         PSX_LOGE("GL %s", r->last_error);
+C/C++:       |                         ^
+C/C++: 4 errors generated.
+C/C++: /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_psxdec.c:275:20: warning: unused function 'br_skip' [-Wunused-function]
+C/C++:   275 | static inline void br_skip(bs_reader_t *br, int n) {
+C/C++:       |                    ^~~~~~~
+C/C++: 1 warning generated.
+
+> Task :app:buildCMakeDebug[x86_64] FAILED
+> Task :app:buildCMakeDebug[x86] FAILED
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_5-1798105215068.json
+
+FAILURE: Build completed with 4 failures.
+
+1: Task failed with an exception.
+-----------
+* What went wrong:
+Execution failed for task ':app:buildCMakeDebug[armeabi-v7a]'.
+> com.android.ide.common.process.ProcessException: ninja: Entering directory `/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/.cxx/Debug/2m3e664v/armeabi-v7a'
+  [1/18] Building C object CMakeFiles/psxav.dir/psxavenc-adp/libpsxav/cdrom.c.o
+  [2/18] Building C object CMakeFiles/psxav.dir/psxavenc-adp/libpsxav/adpcm.c.o
+  [3/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_api.c.o
+  [4/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_avio.c.o
+  [5/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_log.c.o
+  [6/18] Building C object CMakeFiles/psxavenc.dir/psxavenc-adp/psxavenc/decoding.c.o
+  [7/18] Building C object CMakeFiles/psxavenc.dir/psxavenc-adp/psxavenc/mdec.c.o
+  /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/psxavenc-adp/psxavenc/mdec.c:261:67: warning: unused parameter 'codec' [-Wunused-parameter]
+    261 | static void init_dct_data(mdec_encoder_state_t *state, bs_codec_t codec) {
+        |                                                                   ^
+  1 warning generated.
+  [8/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_plan.c.o
+  [9/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_verify.c.o
+  [10/18] Building C object CMakeFiles/psxavenc.dir/psxavenc-adp/psxavenc/filefmt.c.o
+  [11/18] Linking C static library libpsxav.a
+  [12/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o
+  FAILED: CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o 
+  /usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=armv7-none-linux-androideabi23 --sysroot=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DPSXAVENC_ABI=\"armeabi-v7a\" -DPSXAVENC_FFMPEG_VERSION=\"8.0.1\" -DPSXAVENC_UPSTREAM_COMMIT=\"d014a2f322238f31ae46304f37f6dc69241372a6\" -D_FILE_OFFSET_BITS=64 -D_POSIX_C_SOURCE=201112L -Dpsxavenc_EXPORTS -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/psxavenc-adp/psxavenc -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/psxavenc-adp/libpsxav -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/armeabi-v7a/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -march=armv7-a -mthumb -Wformat -Werror=format-security -std=c11 -O2 -Werror=implicit-function-declaration -fno-limit-debug-info  -fPIC -O2 -fvisibility=hidden -ffunction-sections -fdata-sections -Wall -Wextra -Werror=implicit-function-declaration -std=c11 -MD -MT CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o -MF CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o.d -o CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o -c /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c
+  /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:105:2: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+    105 |         PSX_LOGE("GL %s", r->last_error);
+        |         ^
+  /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:112:3: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+    112 |                 PSX_LOGE("GL %s", r->last_error);
+        |                 ^
+  /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:123:3: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+    123 |                 PSX_LOGE("GL %s", r->last_error);
+        |                 ^
+  /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:211:4: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+    211 |                         PSX_LOGE("GL %s", r->last_error);
+        |                         ^
+  4 errors generated.
+  [13/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_preview_ff.c.o
+  [14/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_jni.c.o
+  [15/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_psxdec.c.o
+  /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_psxdec.c:275:20: warning: unused function 'br_skip' [-Wunused-function]
+    275 | static inline void br_skip(bs_reader_t *br, int n) {
+        |                    ^~~~~~~
+  1 warning generated.
+  [16/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_convert.c.o
+  [17/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_preview.c.o
+  ninja: build stopped: subcommand failed.
+  
+  C++ build system [build] failed while executing:
+      /usr/local/lib/android/sdk/cmake/3.22.1/bin/ninja \
+        -C \
+        /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/.cxx/Debug/2m3e664v/armeabi-v7a \
+        psxavenc
+    from /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+> Get more help at https://help.gradle.org.
+==============================================================================
+
+2: Task failed with an exception.
+-----------
+* What went wrong:
+Execution failed for task ':app:buildCMakeDebug[arm64-v8a]'.
+> com.android.ide.common.process.ProcessException: ninja: Entering directory `/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/.cxx/Debug/2m3e664v/arm64-v8a'
+  [1/18] Building C object CMakeFiles/psxav.dir/psxavenc-adp/libpsxav/cdrom.c.o
+  [2/18] Building C object CMakeFiles/psxav.dir/psxavenc-adp/libpsxav/adpcm.c.o
+  [3/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_api.c.o
+  [4/18] Building C object CMakeFiles/psxavenc.dir/psxavenc-adp/psxavenc/decoding.c.o
+  [5/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_avio.c.o
+  [6/18] Building C object CMakeFiles/psxavenc.dir/psxavenc-adp/psxavenc/mdec.c.o
+  /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/psxavenc-adp/psxavenc/mdec.c:261:67: warning: unused parameter 'codec' [-Wunused-parameter]
+    261 | static void init_dct_data(mdec_encoder_state_t *state, bs_codec_t codec) {
+        |                                                                   ^
+  1 warning generated.
+  [7/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_plan.c.o
+  [8/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_log.c.o
+  [9/18] Linking C static library libpsxav.a
+  [10/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o
+  FAILED: CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o 
+  /usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=aarch64-none-linux-android23 --sysroot=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DPSXAVENC_ABI=\"arm64-v8a\" -DPSXAVENC_FFMPEG_VERSION=\"8.0.1\" -DPSXAVENC_UPSTREAM_COMMIT=\"d014a2f322238f31ae46304f37f6dc69241372a6\" -D_FILE_OFFSET_BITS=64 -D_POSIX_C_SOURCE=201112L -Dpsxavenc_EXPORTS -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/psxavenc-adp/psxavenc -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/psxavenc-adp/libpsxav -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/arm64-v8a/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security -std=c11 -O2 -Werror=implicit-function-declaration -fno-limit-debug-info  -fPIC -O2 -fvisibility=hidden -ffunction-sections -fdata-sections -Wall -Wextra -Werror=implicit-function-declaration -std=c11 -MD -MT CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o -MF CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o.d -o CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o -c /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c
+  /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:105:2: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+    105 |         PSX_LOGE("GL %s", r->last_error);
+        |         ^
+  /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:112:3: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+    112 |                 PSX_LOGE("GL %s", r->last_error);
+        |                 ^
+  /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:123:3: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+    123 |                 PSX_LOGE("GL %s", r->last_error);
+        |                 ^
+  /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:211:4: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+    211 |                         PSX_LOGE("GL %s", r->last_error);
+        |                         ^
+  4 errors generated.
+  [11/18] Building C object CMakeFiles/psxavenc.dir/psxavenc-adp/psxavenc/filefmt.c.o
+  [12/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_verify.c.o
+  [13/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_convert.c.o
+  [14/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_psxdec.c.o
+  /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_psxdec.c:275:20: warning: unused function 'br_skip' [-Wunused-function]
+    275 | static inline void br_skip(bs_reader_t *br, int n) {
+        |                    ^~~~~~~
+  1 warning generated.
+  [15/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_preview.c.o
+  ninja: build stopped: subcommand failed.
+  
+  C++ build system [build] failed while executing:
+      /usr/local/lib/android/sdk/cmake/3.22.1/bin/ninja \
+        -C \
+        /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/.cxx/Debug/2m3e664v/arm64-v8a \
+        psxavenc
+    from /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+> Get more help at https://help.gradle.org.
+==============================================================================
+
+3: Task failed with an exception.
+-----------
+* What went wrong:
+Execution failed for task ':app:buildCMakeDebug[x86_64]'.
+> com.android.ide.common.process.ProcessException: ninja: Entering directory `/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/.cxx/Debug/2m3e664v/x86_64'
+  [1/18] Building C object CMakeFiles/psxav.dir/psxavenc-adp/libpsxav/cdrom.c.o
+  [2/18] Building C object CMakeFiles/psxav.dir/psxavenc-adp/libpsxav/adpcm.c.o
+  [3/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_api.c.o
+  [4/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_avio.c.o
+  [5/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_log.c.o
+  [6/18] Building C object CMakeFiles/psxavenc.dir/psxavenc-adp/psxavenc/mdec.c.o
+  /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/psxavenc-adp/psxavenc/mdec.c:261:67: warning: unused parameter 'codec' [-Wunused-parameter]
+    261 | static void init_dct_data(mdec_encoder_state_t *state, bs_codec_t codec) {
+        |                                                                   ^
+  1 warning generated.
+  [7/18] Building C object CMakeFiles/psxavenc.dir/psxavenc-adp/psxavenc/filefmt.c.o
+  [8/18] Building C object CMakeFiles/psxavenc.dir/psxavenc-adp/psxavenc/decoding.c.o
+  [9/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_plan.c.o
+  [10/18] Linking C static library libpsxav.a
+  [11/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o
+  FAILED: CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o 
+  /usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=x86_64-none-linux-android23 --sysroot=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DPSXAVENC_ABI=\"x86_64\" -DPSXAVENC_FFMPEG_VERSION=\"8.0.1\" -DPSXAVENC_UPSTREAM_COMMIT=\"d014a2f322238f31ae46304f37f6dc69241372a6\" -D_FILE_OFFSET_BITS=64 -D_POSIX_C_SOURCE=201112L -Dpsxavenc_EXPORTS -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/psxavenc-adp/psxavenc -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/psxavenc-adp/libpsxav -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/x86_64/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security -std=c11 -O2 -Werror=implicit-function-declaration -fno-limit-debug-info  -fPIC -O2 -fvisibility=hidden -ffunction-sections -fdata-sections -Wall -Wextra -Werror=implicit-function-declaration -std=c11 -MD -MT CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o -MF CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o.d -o CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o -c /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c
+  /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:105:2: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+    105 |         PSX_LOGE("GL %s", r->last_error);
+        |         ^
+  /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:112:3: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+    112 |                 PSX_LOGE("GL %s", r->last_error);
+        |                 ^
+  /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:123:3: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+    123 |                 PSX_LOGE("GL %s", r->last_error);
+        |                 ^
+  /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:211:4: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+    211 |                         PSX_LOGE("GL %s", r->last_error);
+        |                         ^
+  4 errors generated.
+  [12/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_verify.c.o
+  [13/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_preview_ff.c.o
+  [14/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_convert.c.o
+  [15/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_psxdec.c.o
+  /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_psxdec.c:275:20: warning: unused function 'br_skip' [-Wunused-function]
+    275 | static inline void br_skip(bs_reader_t *br, int n) {
+        |                    ^~~~~~~
+  1 warning generated.
+  [16/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_preview.c.o
+  ninja: build stopped: subcommand failed.
+  
+  C++ build system [build] failed while executing:
+      /usr/local/lib/android/sdk/cmake/3.22.1/bin/ninja \
+        -C \
+        /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/.cxx/Debug/2m3e664v/x86_64 \
+        psxavenc
+    from /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+> Get more help at https://help.gradle.org.
+==============================================================================
+
+4: Task failed with an exception.
+-----------
+* What went wrong:
+Execution failed for task ':app:buildCMakeDebug[x86]'.
+> com.android.ide.common.process.ProcessException: ninja: Entering directory `/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/.cxx/Debug/2m3e664v/x86'
+  [1/18] Building C object CMakeFiles/psxav.dir/psxavenc-adp/libpsxav/cdrom.c.o
+  [2/18] Building C object CMakeFiles/psxav.dir/psxavenc-adp/libpsxav/adpcm.c.o
+  [3/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_api.c.o
+  [4/18] Building C object CMakeFiles/psxavenc.dir/psxavenc-adp/psxavenc/decoding.c.o
+  [5/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_log.c.o
+  [6/18] Building C object CMakeFiles/psxavenc.dir/psxavenc-adp/psxavenc/mdec.c.o
+  /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/psxavenc-adp/psxavenc/mdec.c:261:67: warning: unused parameter 'codec' [-Wunused-parameter]
+    261 | static void init_dct_data(mdec_encoder_state_t *state, bs_codec_t codec) {
+        |                                                                   ^
+  1 warning generated.
+  [7/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_avio.c.o
+  [8/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_plan.c.o
+  [9/18] Building C object CMakeFiles/psxavenc.dir/psxavenc-adp/psxavenc/filefmt.c.o
+  [10/18] Linking C static library libpsxav.a
+  [11/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_verify.c.o
+  [12/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o
+  FAILED: CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o 
+  /usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=i686-none-linux-android23 --sysroot=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DPSXAVENC_ABI=\"x86\" -DPSXAVENC_FFMPEG_VERSION=\"8.0.1\" -DPSXAVENC_UPSTREAM_COMMIT=\"d014a2f322238f31ae46304f37f6dc69241372a6\" -D_FILE_OFFSET_BITS=64 -D_POSIX_C_SOURCE=201112L -Dpsxavenc_EXPORTS -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/psxavenc-adp/psxavenc -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/psxavenc-adp/libpsxav -I/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/.build/ffmpeg/x86/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -mstackrealign -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security -std=c11 -O2 -Werror=implicit-function-declaration -fno-limit-debug-info  -fPIC -O2 -fvisibility=hidden -ffunction-sections -fdata-sections -Wall -Wextra -Werror=implicit-function-declaration -std=c11 -MD -MT CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o -MF CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o.d -o CMakeFiles/psxavenc.dir/android/psxavenc_gl.c.o -c /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c
+  /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:105:2: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+    105 |         PSX_LOGE("GL %s", r->last_error);
+        |         ^
+  /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:112:3: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+    112 |                 PSX_LOGE("GL %s", r->last_error);
+        |                 ^
+  /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:123:3: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+    123 |                 PSX_LOGE("GL %s", r->last_error);
+        |                 ^
+  /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.c:211:4: error: call to undeclared function 'PSX_LOGE'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+    211 |                         PSX_LOGE("GL %s", r->last_error);
+        |                         ^
+  4 errors generated.
+  [13/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_jni.c.o
+  [14/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_preview_ff.c.o
+  [15/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_psxdec.c.o
+  /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_psxdec.c:275:20: warning: unused function 'br_skip' [-Wunused-function]
+    275 | static inline void br_skip(bs_reader_t *br, int n) {
+        |                    ^~~~~~~
+  1 warning generated.
+  [16/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_convert.c.o
+  [17/18] Building C object CMakeFiles/psxavenc.dir/android/psxavenc_preview.c.o
+  ninja: build stopped: subcommand failed.
+  
+  C++ build system [build] failed while executing:
+      /usr/local/lib/android/sdk/cmake/3.22.1/bin/ninja \
+        -C \
+        /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/.cxx/Debug/2m3e664v/x86 \
+        psxavenc
+    from /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+> Get more help at https://help.gradle.org.
+==============================================================================
+
+BUILD FAILED in 23s
+8 actionable tasks: 8 executed
+Configuration cache entry stored.
+ERROR: Process completed with exit code 1.

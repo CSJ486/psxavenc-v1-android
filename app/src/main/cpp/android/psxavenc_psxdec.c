@@ -272,11 +272,6 @@ static inline void br_skip_norefill(bs_reader_t *br, int n) {
 	}
 }
 
-static inline void br_skip(bs_reader_t *br, int n) {
-	br_refill(br);
-	br_skip_norefill(br, n);
-}
-
 static inline uint32_t br_read(bs_reader_t *br, int n) {
 	uint32_t v = br_peek(br, n);
 	br_skip_norefill(br, n);

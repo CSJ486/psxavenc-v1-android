@@ -102,14 +102,14 @@ static void set_str(char *dst, size_t dst_sz, const char *val) {
 
 static void record_egl_error(psx_gl_renderer_t *r, const char *where, EGLint err) {
 	snprintf(r->last_error, sizeof(r->last_error), "%s: %s (0x%x)", where, egl_err_str(err), (unsigned)err);
-	PSX_LOGE("GL %s", r->last_error);
+	psxavenc_log_msg(2, NULL, NULL, "GL %s", r->last_error);
 }
 
 static GLuint compile_shader(psx_gl_renderer_t *r, GLenum type, const char *src) {
 	GLuint sh = glCreateShader(type);
 	if (!sh) {
 		snprintf(r->last_error, sizeof(r->last_error), "glCreateShader failed (0x%x)", (unsigned)glGetError());
-		PSX_LOGE("GL %s", r->last_error);
+		psxavenc_log_msg(2, NULL, NULL, "GL %s", r->last_error);
 		return 0;
 	}
 	glShaderSource(sh, 1, &src, NULL);
@@ -120,7 +120,7 @@ static GLuint compile_shader(psx_gl_renderer_t *r, GLenum type, const char *src)
 		char log[128] = {0};
 		glGetShaderInfoLog(sh, (GLsizei)sizeof(log), NULL, log);
 		snprintf(r->last_error, sizeof(r->last_error), "Shader compile failed: %.120s", log);
-		PSX_LOGE("GL %s", r->last_error);
+		psxavenc_log_msg(2, NULL, NULL, "GL %s", r->last_error);
 		glDeleteShader(sh);
 		return 0;
 	}
@@ -208,7 +208,7 @@ static bool ensure_program_and_textures(psx_gl_renderer_t *r, int w, int h) {
 			char log[128] = {0};
 			glGetProgramInfoLog(prog, (GLsizei)sizeof(log), NULL, log);
 			snprintf(r->last_error, sizeof(r->last_error), "Program link failed: %.120s", log);
-			PSX_LOGE("GL %s", r->last_error);
+			psxavenc_log_msg(2, NULL, NULL, "GL %s", r->last_error);
 			glDeleteProgram(prog);
 			set_str(r->egl_status, sizeof(r->egl_status), "SHADER_ERROR");
 			return false;

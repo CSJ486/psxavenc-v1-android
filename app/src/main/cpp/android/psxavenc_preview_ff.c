@@ -279,41 +279,55 @@ void pv_ff_demux_loop(psx_preview_t *p) {
 			break;
 		}
 		if (p->seek_req && p->is_seekable) {
-			int64_t target_us = p->seek_target_ms * 1000LL;
+			int64_t target_ms = p->seek_target_ms;
+			int64_t target_us = target_ms * 1000LL;
 			p->seek_req = false;
-			pv_clear_queues_locked(p);
 			p->demux_eof = false;
 			p->video_dec_eof = false;
-			p->clock_base_ms = p->seek_target_ms;
+			p->clock_base_ms = target_ms;
 			p->clock_base_sec = pv_monotonic_sec();
-			p->current_pos_ms = p->seek_target_ms;
+			p->current_pos_ms = target_ms;
 			p->first_vframe_rendered = false;
+			p->seek_sync_audio_pts = true;
 			p->audio_frames_played = (p->sample_rate > 0)
-				? (p->seek_target_ms * (int64_t)p->sample_rate) / 1000LL : 0;
+				? (target_ms * (int64_t)p->sample_rate) / 1000LL : 0;
 			pthread_mutex_unlock(&p->mu);
 
-			av_seek_frame(p->ff_fmt, -1, target_us, AVSEEK_FLAG_BACKWARD);
+			int sret = av_seek_frame(p->ff_fmt, -1, target_us, AVSEEK_FLAG_BACKWARD);
+			if (sret < 0 && p->ff_v_idx >= 0) {
+				AVStream *vs = p->ff_fmt->streams[p->ff_v_idx];
+				int64_t ts = av_rescale_q(target_us, (AVRational){1, AV_TIME_BASE}, vs->time_base);
+				sret = av_seek_frame(p->ff_fmt, p->ff_v_idx, ts, AVSEEK_FLAG_BACKWARD);
+			}
+			if (sret < 0 && p->ff_a_idx >= 0) {
+				AVStream *as = p->ff_fmt->streams[p->ff_a_idx];
+				int64_t ts = av_rescale_q(target_us, (AVRational){1, AV_TIME_BASE}, as->time_base);
+				(void)av_seek_frame(p->ff_fmt, p->ff_a_idx, ts, AVSEEK_FLAG_BACKWARD);
+			}
 			if (p->ff_v_ctx) avcodec_flush_buffers(p->ff_v_ctx);
 			if (p->ff_a_ctx) avcodec_flush_buffers(p->ff_a_ctx);
 			continue;
 		}
-		if (p->state == PV_STATE_PAUSED) {
+		if (p->state == PV_STATE_PAUSED && !p->seek_preview_frame) {
 			pthread_cond_wait(&p->cv_state, &p->mu);
 			pthread_mutex_unlock(&p->mu);
 			continue;
 		}
+		bool paused_preview = (p->state == PV_STATE_PAUSED && p->seek_preview_frame);
 		pthread_mutex_unlock(&p->mu);
 
 		int r = av_read_frame(p->ff_fmt, pkt);
 		if (r < 0) {
 			/* Flush audio decoder at EOF */
-			if (p->has_audio && p->ff_a_ctx && p->ff_swr) {
+			if (!paused_preview && p->has_audio && p->ff_a_ctx && p->ff_swr) {
 				push_ff_audio_frames(p, NULL);
 			}
 			pthread_mutex_lock(&p->mu);
 			p->demux_eof = true;
+			p->seek_preview_frame = false;
 			pthread_cond_broadcast(&p->cv_vpkt_not_empty);
 			pthread_cond_broadcast(&p->cv_pcm_not_empty);
+			pthread_cond_broadcast(&p->cv_state);
 			pthread_mutex_unlock(&p->mu);
 			break;
 		}
@@ -326,12 +340,34 @@ void pv_ff_demux_loop(psx_preview_t *p) {
 				                 (pkt->dts != AV_NOPTS_VALUE ? pkt->dts : 0);
 				int64_t pts_ms = (int64_t)(av_q2d(tb) * (double)raw_ts * 1000.0);
 				pthread_mutex_lock(&p->mu);
+				if (p->seek_sync_audio_pts && !p->seek_req) {
+					p->seek_sync_audio_pts = false;
+					p->clock_base_ms = pts_ms;
+					p->clock_base_sec = pv_monotonic_sec();
+					p->current_pos_ms = pts_ms;
+					p->audio_frames_played = (p->sample_rate > 0)
+						? (pts_ms * (int64_t)p->sample_rate) / 1000LL : 0;
+				}
 				pv_vpkt_push_locked(p, NULL, 0, pts_ms, p->width, p->height, dup);
 				pthread_mutex_unlock(&p->mu);
 			} else if (dup) {
 				av_packet_free(&dup);
 			}
-		} else if (pkt->stream_index == p->ff_a_idx && p->has_audio && p->ff_a_ctx && p->ff_swr) {
+		} else if (!paused_preview && pkt->stream_index == p->ff_a_idx && p->has_audio && p->ff_a_ctx && p->ff_swr) {
+			pthread_mutex_lock(&p->mu);
+			if (p->seek_sync_audio_pts && !p->seek_req && (!p->has_video || p->audio_only)) {
+				AVRational tb = p->ff_fmt->streams[p->ff_a_idx]->time_base;
+				int64_t raw_ts = (pkt->pts != AV_NOPTS_VALUE) ? pkt->pts :
+				                 (pkt->dts != AV_NOPTS_VALUE ? pkt->dts : 0);
+				int64_t pts_ms = (int64_t)(av_q2d(tb) * (double)raw_ts * 1000.0);
+				p->seek_sync_audio_pts = false;
+				p->clock_base_ms = pts_ms;
+				p->clock_base_sec = pv_monotonic_sec();
+				p->current_pos_ms = pts_ms;
+				p->audio_frames_played = (p->sample_rate > 0)
+					? (pts_ms * (int64_t)p->sample_rate) / 1000LL : 0;
+			}
+			pthread_mutex_unlock(&p->mu);
 			push_ff_audio_frames(p, pkt);
 		}
 		av_packet_unref(pkt);

@@ -34,6 +34,8 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
 
     private var pollJob: Job? = null
     private var openJob: Job? = null
+    private var seekJob: Job? = null
+    @Volatile private var pendingSeekTargetMs: Long = -1L
     private var wasPlayingBeforeBackground = false
 
     private val controller = PreviewController(
@@ -87,6 +89,8 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
 
         val manual = manualOverride ?: _uiState.value.manualConfig
         openJob?.cancel()
+        seekJob?.cancel()
+        pendingSeekTargetMs = -1L
         pollJob?.cancel()
         _uiState.update {
             it.copy(
@@ -290,6 +294,8 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun stop() {
+        seekJob?.cancel()
+        pendingSeekTargetMs = -1L
         pollJob?.cancel()
         controller.stop()
         _uiState.update {
@@ -302,6 +308,8 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
 
     fun cancelPlayback() {
         openJob?.cancel()
+        seekJob?.cancel()
+        pendingSeekTargetMs = -1L
         pollJob?.cancel()
         controller.cancel()
         _uiState.update {
@@ -313,11 +321,38 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun seekTo(targetMs: Long) {
-        val info = _uiState.value.mediaInfo ?: return
+        val snapshot = _uiState.value
+        val info = snapshot.mediaInfo ?: return
         if (!info.isSeekable || info.durationMs <= 0L) return
         val clamped = targetMs.coerceIn(0L, info.durationMs)
-        if (controller.seek(clamped)) {
-            _uiState.update { it.copy(positionMs = clamped) }
+        val curState = snapshot.playbackState
+        _uiState.update {
+            it.copy(
+                positionMs = clamped,
+                completionMessage = if (curState == PreviewPlaybackState.COMPLETED) null else it.completionMessage
+            )
+        }
+        pendingSeekTargetMs = clamped
+        if (seekJob?.isActive == true) return
+        seekJob = viewModelScope.launch(Dispatchers.IO) {
+            while (true) {
+                val nextTarget = pendingSeekTargetMs
+                pendingSeekTargetMs = -1L
+                if (nextTarget < 0L) break
+                if (controller.seek(nextTarget)) {
+                    val liveState = _uiState.value.playbackState
+                    if (liveState == PreviewPlaybackState.COMPLETED) {
+                        _uiState.update { it.copy(playbackState = PreviewPlaybackState.PLAYING, completionMessage = null) }
+                        controller.ensureAudioRunning(info, resumeAudio = true)
+                        startPolling()
+                    } else if (liveState == PreviewPlaybackState.PLAYING) {
+                        controller.ensureAudioRunning(info, resumeAudio = false)
+                        if (pollJob?.isActive != true) {
+                            startPolling()
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -609,6 +644,7 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
 
     override fun onCleared() {
         openJob?.cancel()
+        seekJob?.cancel()
         pollJob?.cancel()
         controller.release()
         super.onCleared()

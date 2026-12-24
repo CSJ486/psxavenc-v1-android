@@ -27,9 +27,9 @@
 #include <libswscale/swscale.h>
 #include <pthread.h>
 
-#define PV_VPKT_CAP 8
-#define PV_VFRAME_CAP 4
-#define PV_PCM_RING_BYTES (192 * 1024)
+#define PV_VPKT_CAP 16
+#define PV_VFRAME_CAP 8
+#define PV_PCM_RING_BYTES (256 * 1024)
 
 typedef enum {
 	PV_STATE_IDLE = 0,
@@ -90,8 +90,15 @@ struct psx_preview_s {
 	bool demux_eof;
 	bool video_dec_eof;
 	bool seek_req;
+	bool has_pending_seek;
+	bool seek_preview_frame;
+	bool seek_sync_audio_pts;
+	uint64_t seek_gen;
 	int64_t seek_target_ms;
 	bool threads_running;
+	bool demux_exited;
+	bool vdec_exited;
+	bool render_exited;
 	bool resume_after_surface;
 
 	pthread_t demux_th;

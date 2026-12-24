@@ -34,6 +34,8 @@ class PreviewController(
     private val audioThreadRunning = AtomicBoolean(false)
     @Volatile private var audioThread: Thread? = null
     @Volatile private var audioTrack: AudioTrack? = null
+    @Volatile private var audioSeekEpoch: Long = 0L
+    @Volatile private var audioPaused: Boolean = false
     private var pausedByFocusLoss = false
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -155,6 +157,7 @@ class PreviewController(
             requestAudioFocus()
             registerNoisyReceiver()
         }
+        audioPaused = false
         val rc = NativePsxAvEnc.safeStartPreview(h)
         if (rc != 0) {
             onLog("Native start failed (rc=$rc)")
@@ -166,7 +169,28 @@ class PreviewController(
         return true
     }
 
+    fun ensureAudioRunning(info: PreviewMediaInfo, resumeAudio: Boolean = false) {
+        val h = handle
+        if (h == 0L || !info.hasAudio) return
+        if (resumeAudio) {
+            audioPaused = false
+        }
+        val alive = audioThread?.isAlive == true
+        if (!alive) {
+            requestAudioFocus()
+            registerNoisyReceiver()
+            startAudioThread(h, info.sampleRate, info.channels)
+        } else if (resumeAudio) {
+            try {
+                if (audioTrack?.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                    audioTrack?.play()
+                }
+            } catch (_: Throwable) {}
+        }
+    }
+
     fun pause() {
+        audioPaused = true
         val h = handle
         if (h != 0L) {
             NativePsxAvEnc.safePausePreview(h)
@@ -177,6 +201,7 @@ class PreviewController(
     }
 
     fun resume(hasAudio: Boolean) {
+        audioPaused = false
         val h = handle
         if (h != 0L) {
             if (hasAudio) {
@@ -193,6 +218,7 @@ class PreviewController(
     }
 
     fun stop() {
+        audioPaused = false
         stopAudioThread()
         unregisterNoisyReceiver()
         abandonAudioFocus()
@@ -203,6 +229,7 @@ class PreviewController(
     }
 
     fun cancel() {
+        audioPaused = false
         val h = handle
         if (h != 0L) {
             NativePsxAvEnc.safeCancelPreview(h)
@@ -215,9 +242,9 @@ class PreviewController(
         if (h == 0L) return false
         val rc = NativePsxAvEnc.safeSeekPreview(h, targetMs.coerceAtLeast(0L))
         if (rc == 0) {
-            try {
-                audioTrack?.flush()
-            } catch (_: Throwable) {}
+            // Do not call AudioTrack.flush() directly while playing on the caller thread;
+            // Android treats flush() as a no-op unless paused/stopped. Signal the audio thread.
+            audioSeekEpoch += 1L
         }
         return rc == 0
     }
@@ -282,17 +309,44 @@ class PreviewController(
 
         audioTrack = track
         audioThreadRunning.set(true)
-        track.play()
+        if (!audioPaused) {
+            track.play()
+        }
 
         val chunkBytes = 4096
         val directBuf = ByteBuffer.allocateDirect(chunkBytes).order(ByteOrder.LITTLE_ENDIAN)
         val copyArray = ByteArray(chunkBytes)
 
         val t = Thread({
+            var lastEpoch = audioSeekEpoch
             while (audioThreadRunning.get()) {
+                val curEpoch = audioSeekEpoch
+                if (curEpoch != lastEpoch) {
+                    lastEpoch = curEpoch
+                    try {
+                        track.pause()
+                        track.flush()
+                        if (!audioPaused && audioThreadRunning.get()) {
+                            track.play()
+                        }
+                    } catch (_: Throwable) {}
+                    continue
+                }
+                if (audioPaused) {
+                    try {
+                        Thread.sleep(15)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                    continue
+                }
                 directBuf.clear()
                 val n = NativePsxAvEnc.safeReadPreviewAudio(playerHandle, directBuf, chunkBytes)
-                if (n < 0) break
+                if (n < 0) {
+                    // Check if a seek just arrived and restarted the native engine before exiting.
+                    if (audioSeekEpoch != lastEpoch) continue
+                    break
+                }
                 if (n == 0) {
                     try {
                         Thread.sleep(10)
@@ -301,6 +355,7 @@ class PreviewController(
                     }
                     continue
                 }
+                if (audioSeekEpoch != lastEpoch) continue
                 directBuf.position(0)
                 directBuf.limit(n)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {

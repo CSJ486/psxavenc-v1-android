@@ -649,6 +649,67 @@ static void test_mdec_sparse_idct_decode(void) {
 	printf("  -> PASSED: Optimized MDEC BS v2 decoder produced YUV420P planes cleanly with zero errors.\n");
 }
 
+/* 13. Seek state machine: immediate queue flush, seek_gen, audio reset, paused preview & pending seek */
+static void test_seek_state_and_generation_reset(void) {
+	printf("[TEST 13/13] Running seek state, generation reset, and paused preview test...\n");
+	psx_preview_t *p = psx_preview_create();
+	assert(p != NULL);
+
+	pthread_mutex_lock(&p->mu);
+	p->is_seekable = true;
+	p->duration_ms = 10000;
+	p->sample_rate = 44100;
+	p->channels = 2;
+	p->has_video = true;
+	p->has_audio = true;
+	p->audio_only = false;
+	p->state = PV_STATE_PAUSED;
+	p->threads_running = true;
+	p->demux_exited = false;
+	p->vdec_exited = false;
+	p->render_exited = false;
+	p->demux_eof = true;
+	p->video_dec_eof = true;
+	uint8_t dummy[16] = {0};
+	assert(pv_vpkt_push_locked(p, dummy, sizeof(dummy), 500, 320, 240, NULL) == 0);
+	assert(pv_pcm_push_locked(p, dummy, sizeof(dummy)) == (int)sizeof(dummy));
+	p->first_vframe_rendered = true;
+	uint64_t gen0 = p->seek_gen;
+	pthread_mutex_unlock(&p->mu);
+
+	/* Seek while PAUSED with live threads: clears queues immediately, bumps seek_gen, requests 1 preview frame */
+	assert(psx_preview_seek(p, 5000) == 0);
+	pthread_mutex_lock(&p->mu);
+	assert(p->seek_gen == gen0 + 1);
+	assert(p->vpkt_count == 0);
+	assert(p->vframe_count == 0);
+	assert(p->pcm_count == 0);
+	assert(p->seek_req == true);
+	assert(p->seek_preview_frame == true);
+	assert(p->demux_eof == false);
+	assert(p->video_dec_eof == false);
+	assert(p->current_pos_ms == 5000);
+	assert(p->clock_base_ms == 5000);
+	assert(p->first_vframe_rendered == false);
+	assert(p->audio_frames_played == (5000LL * 44100LL) / 1000LL);
+
+	/* Seek while stopped (threads_running == false): preserves has_pending_seek */
+	p->threads_running = false;
+	p->state = PV_STATE_STOPPED;
+	pthread_mutex_unlock(&p->mu);
+
+	assert(psx_preview_seek(p, 2500) == 0);
+	pthread_mutex_lock(&p->mu);
+	assert(p->has_pending_seek == true);
+	assert(p->seek_target_ms == 2500);
+	assert(p->seek_preview_frame == false);
+	assert(p->seek_gen == gen0 + 2);
+	pthread_mutex_unlock(&p->mu);
+
+	psx_preview_destroy(p);
+	printf("  -> PASSED: Seek clears rings immediately, bumps seek_gen, sets paused preview, and saves pending seeks.\n");
+}
+
 int main(void) {
 	printf("=================================================================\n");
 	printf("PSX Preview Native Decoder C Unit Test Suite (Host & CI)\n");
@@ -666,9 +727,10 @@ int main(void) {
 	test_unsupported_bs_version_rejected();
 	test_synthetic_strcd_forest_equivalent_probe();
 	test_mdec_sparse_idct_decode();
+	test_seek_state_and_generation_reset();
 
 	printf("=================================================================\n");
-	printf("ALL 12 NATIVE PREVIEW DECODER UNIT TESTS PASSED SUCCESSFULLY!\n");
+	printf("ALL 13 NATIVE PREVIEW DECODER UNIT TESTS PASSED SUCCESSFULLY!\n");
 	printf("=================================================================\n");
 	return 0;
 }

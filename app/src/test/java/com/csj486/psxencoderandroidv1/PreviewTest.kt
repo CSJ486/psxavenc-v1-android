@@ -214,6 +214,119 @@ class PreviewTest {
     }
 
     @Test
+    fun `PreviewFormatInspector computes exact XA and XACD durations across modes`() {
+        // 37.8 kHz stereo 4-bit: 2016 frames/sector -> 3450 sectors = 184,000 ms (previously 23,000 ms!)
+        val xaStereo4 = ByteArray(2336)
+        xaStereo4[0] = 0x01; xaStereo4[1] = 0x01; xaStereo4[2] = 0x64; xaStereo4[3] = 0x01
+        System.arraycopy(xaStereo4, 0, xaStereo4, 4, 4)
+        val info378S4 = PreviewFormatInspector.inspect(xaStereo4, 2336L * 3450L, "song.xa")
+        assertTrue(info378S4.ok)
+        assertEquals(PsxFormat.XA.id, info378S4.psxFormatId)
+        assertEquals(184_000L, info378S4.durationMs)
+        assertEquals("03:04", formatPreviewTimeMs(info378S4.durationMs))
+
+        // 18.9 kHz mono 4-bit: 4032 frames/sector -> 100 sectors = 21,333 ms
+        val xaMono189 = ByteArray(2336)
+        xaMono189[0] = 0x01; xaMono189[1] = 0x00; xaMono189[2] = 0x64; xaMono189[3] = 0x04
+        System.arraycopy(xaMono189, 0, xaMono189, 4, 4)
+        val info189M4 = PreviewFormatInspector.inspect(xaMono189, 2336L * 100L, "voice_mono.xa")
+        assertTrue(info189M4.ok)
+        assertEquals(21_333L, info189M4.durationMs)
+
+        // 37.8 kHz stereo 8-bit: 1008 frames/sector -> 375 sectors = 10,000 ms
+        val xaStereo8 = ByteArray(2336)
+        xaStereo8[0] = 0x01; xaStereo8[1] = 0x00; xaStereo8[2] = 0x64; xaStereo8[3] = 0x11
+        System.arraycopy(xaStereo8, 0, xaStereo8, 4, 4)
+        val info378S8 = PreviewFormatInspector.inspect(xaStereo8, 2336L * 375L, "hifi.xa")
+        assertTrue(info378S8.ok)
+        assertEquals(10_000L, info378S8.durationMs)
+
+        // XACD 37.8 kHz stereo 4-bit: 1875 sectors = 100,000 ms
+        val xacd = ByteArray(2352)
+        putCdSync(xacd, 0)
+        xacd[18] = 0x64; xacd[19] = 0x01
+        val infoXacd = PreviewFormatInspector.inspect(xacd, 2352L * 1875L, "track.xacd")
+        assertTrue(infoXacd.ok)
+        assertEquals(PsxFormat.XACD.id, infoXacd.psxFormatId)
+        assertEquals(100_000L, infoXacd.durationMs)
+    }
+
+    @Test
+    fun `PreviewFormatInspector detects late audio and 24 25 30 fps STR streams`() {
+        fun buildStr2x(totalSectors: Int, audioEvery: Int, videoStarts: Set<Int>): ByteArray {
+            val buf = ByteArray(totalSectors * 2336)
+            for (s in 0 until totalSectors) {
+                val base = s * 2336
+                if (audioEvery > 0 && s > 0 && (s % audioEvery) == 0) {
+                    buf[base] = 0x01; buf[base + 1] = 0x01; buf[base + 2] = 0x64; buf[base + 3] = 0x01
+                    System.arraycopy(buf, base, buf, base + 4, 4)
+                } else {
+                    buf[base] = 0x01; buf[base + 1] = 0x01; buf[base + 2] = 0x08; buf[base + 3] = 0x00
+                    System.arraycopy(buf, base, buf, base + 4, 4)
+                    putLe16(buf, base + 8, 0x0160)
+                    putLe16(buf, base + 8 + 4, if (s in videoStarts) 0 else 1)
+                    putLe16(buf, base + 8 + 6, 5)
+                    putLe16(buf, base + 8 + 16, 320)
+                    putLe16(buf, base + 8 + 18, 240)
+                    buf[base + 8 + 26] = 2
+                }
+            }
+            return buf
+        }
+
+        // 30 fps @ 2x CD (150 sec/s -> 5 sectors/frame), audio first appears at sector 8 (> 4!)
+        val str30 = buildStr2x(
+            totalSectors = 25,
+            audioEvery = 8,
+            videoStarts = setOf(0, 5, 10, 15, 20)
+        )
+        val info30 = PreviewFormatInspector.inspect(str30, str30.size.toLong(), "clip30.str")
+        assertTrue(info30.ok)
+        assertTrue(info30.hasVideo && info30.hasAudio)
+        assertEquals(37800, info30.sampleRate)
+        assertEquals(30, info30.fpsNum)
+        assertEquals(1, info30.fpsDen)
+
+        // 25 fps @ 2x CD (150 sec/s -> 6 sectors/frame)
+        val str25 = buildStr2x(
+            totalSectors = 24,
+            audioEvery = 8,
+            videoStarts = setOf(0, 6, 12, 18)
+        )
+        val info25 = PreviewFormatInspector.inspect(str25, str25.size.toLong(), "clip25.str")
+        assertTrue(info25.ok)
+        assertEquals(25, info25.fpsNum)
+        assertEquals(1, info25.fpsDen)
+
+        // 24 fps @ 2x CD (150 sec/s -> 6.25 sectors/frame: 0, 6, 12, 19, 25 -> 25/4 = 6.25 -> 24.0 fps)
+        val str24 = buildStr2x(
+            totalSectors = 28,
+            audioEvery = 8,
+            videoStarts = setOf(0, 6, 12, 19, 25)
+        )
+        val info24 = PreviewFormatInspector.inspect(str24, str24.size.toLong(), "clip24.str")
+        assertTrue(info24.ok)
+        assertEquals(24, info24.fpsNum)
+        assertEquals(1, info24.fpsDen)
+
+        // STRV 30 fps (2048 B/sector, 5 sectors/frame)
+        val strv = ByteArray(2048 * 20)
+        for (s in 0 until 20) {
+            val base = s * 2048
+            putLe16(strv, base, 0x0160)
+            putLe16(strv, base + 4, s % 5)
+            putLe16(strv, base + 6, 5)
+            putLe16(strv, base + 16, 320)
+            putLe16(strv, base + 18, 240)
+            strv[base + 26] = 2
+        }
+        val infoStrv = PreviewFormatInspector.inspect(strv, strv.size.toLong(), "vid30.strv")
+        assertTrue(infoStrv.ok)
+        assertEquals(30, infoStrv.fpsNum)
+        assertEquals(1, infoStrv.fpsDen)
+    }
+
+    @Test
     fun `MainActivity exposes all 7 destinations and routes ACTION_VIEW to Preview`() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = controller.get()

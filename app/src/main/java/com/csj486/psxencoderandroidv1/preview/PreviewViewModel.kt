@@ -571,7 +571,7 @@ class PreviewViewModel(application: Application) : AndroidViewModel(application)
 
     companion object {
         private const val PREFS_NAME = "psx_preview_settings"
-        private const val HEADER_PROBE_BYTES = 2352 * 4
+        private const val HEADER_PROBE_BYTES = 2352 * 32
         private const val KEY_SCALE = "scale_mode"
         private const val KEY_AUDIO_ONLY = "audio_only"
         private const val KEY_PERF_MODE = "perf_mode"

@@ -116,6 +116,7 @@ struct psx_preview_s {
 	int64_t duration_ms;
 	int64_t data_offset;
 	uint32_t adp_block_size;
+	int cd_sectors_per_sec;
 
 	/* Options */
 	int scale_mode;
@@ -163,6 +164,7 @@ struct psx_preview_s {
 	int64_t clock_base_ms;
 	int64_t current_pos_ms;
 	int64_t audio_frames_played;
+	bool first_vframe_rendered;
 
 	/* Real runtime diagnostics */
 	double init_time_ms;

@@ -39,6 +39,7 @@ bool psx_gl_render_yuv420p(psx_gl_renderer_t *r,
                            bool *out_surface_lost);
 
 void psx_gl_clear(psx_gl_renderer_t *r);
+void psx_gl_release_thread(psx_gl_renderer_t *r);
 int psx_gl_get_surface_width(const psx_gl_renderer_t *r);
 int psx_gl_get_surface_height(const psx_gl_renderer_t *r);
 bool psx_gl_is_ready(const psx_gl_renderer_t *r);

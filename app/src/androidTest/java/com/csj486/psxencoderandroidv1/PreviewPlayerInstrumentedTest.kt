@@ -725,26 +725,33 @@ class PreviewPlayerInstrumentedTest {
             }
             assertTrue("Open failed: ${strInfo.error}", strInfo.ok)
 
-            val firstReader = ImageReader.newInstance(160, 128, PixelFormat.RGBA_8888, 2)
+            val firstReader = ImageReader.newInstance(160, 128, PixelFormat.RGBA_8888, 4)
             readers.add(firstReader)
             controller.setSurface(firstReader.surface)
             assertTrue(controller.start(strInfo, PreviewSettings(), 1.0f, true))
 
+            var activeReader = firstReader
             for (cycle in 1..5) {
                 Thread.sleep(60)
+                try { activeReader.acquireLatestImage()?.close() } catch (_: Throwable) {}
                 controller.setSurface(null)
                 Thread.sleep(50)
                 val lostStats = controller.pollStats()
-                Log.i(tag, "Stress cycle $cycle detach: state=${lostStats.state}, surfaceLost=${lostStats.surfaceLost}, status=${lostStats.surfaceStatus}")
+                Log.i(tag, "Stress cycle $cycle detach: state=${lostStats.state}, surfaceLost=${lostStats.surfaceLost}, status=${lostStats.surfaceStatus}, egl=${lostStats.eglStatus}, err=${lostStats.lastError}")
 
-                val nextReader = ImageReader.newInstance(160, 128, PixelFormat.RGBA_8888, 2)
+                val nextReader = ImageReader.newInstance(160, 128, PixelFormat.RGBA_8888, 4)
                 readers.add(nextReader)
+                activeReader = nextReader
                 controller.setSurface(nextReader.surface)
                 controller.reattachSurface()
-                Thread.sleep(80)
+                Thread.sleep(100)
+                try { activeReader.acquireLatestImage()?.close() } catch (_: Throwable) {}
                 val backStats = controller.pollStats()
-                Log.i(tag, "Stress cycle $cycle reattach: state=${backStats.state}, surfaceLost=${backStats.surfaceLost}, egl=${backStats.eglStatus}, dec=${backStats.framesDecoded}, ren=${backStats.framesRendered}")
-                assertFalse("surfaceLost should clear after reattaching valid surface (cycle $cycle)", backStats.surfaceLost)
+                Log.i(tag, "Stress cycle $cycle reattach: state=${backStats.state}, surfaceLost=${backStats.surfaceLost}, status=${backStats.surfaceStatus}, egl=${backStats.eglStatus}, stage=${backStats.failureStage}, dec=${backStats.framesDecoded}, ren=${backStats.framesRendered}, err=${backStats.lastError}")
+                assertFalse(
+                    "surfaceLost should clear after reattaching valid surface (cycle $cycle): state=${backStats.state}, status=${backStats.surfaceStatus}, egl=${backStats.eglStatus}, stage=${backStats.failureStage}, err=${backStats.lastError}",
+                    backStats.surfaceLost
+                )
                 assertTrue(
                     "Player must not enter ERROR after surface recreation (cycle $cycle): ${backStats.lastError}",
                     backStats.state != PreviewPlaybackState.ERROR

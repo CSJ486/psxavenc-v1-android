@@ -933,6 +933,11 @@ static void *render_thread_fn(void *arg) {
 		pthread_cond_signal(&p->cv_vframe_not_full);
 		pthread_mutex_unlock(&p->mu);
 	}
+	if (p->gl) {
+		pthread_mutex_lock(&p->gl_mu);
+		psx_gl_release_thread(p->gl);
+		pthread_mutex_unlock(&p->gl_mu);
+	}
 	return NULL;
 }
 
@@ -1571,6 +1576,9 @@ void psx_preview_set_window(psx_preview_t *p, ANativeWindow *window) {
 				scale, p->last_vframe.full_range, &lost);
 		}
 		const char *gl_err = psx_gl_get_last_error(p->gl);
+		/* Release EGLContext binding from the caller/UI thread so render_thread_fn
+		 * can bind it without EGL_BAD_ACCESS once playback starts. */
+		psx_gl_release_thread(p->gl);
 		pthread_mutex_unlock(&p->gl_mu);
 		if (window) ANativeWindow_release(window);
 

@@ -42,6 +42,10 @@ void psx_gl_destroy(psx_gl_renderer_t *gl) {
 	free(gl);
 }
 
+void psx_gl_release_thread(psx_gl_renderer_t *gl) {
+	(void)gl;
+}
+
 bool psx_gl_set_window_gen(psx_gl_renderer_t *gl, ANativeWindow *window, uint64_t surface_gen) {
 	if (!gl) return false;
 	gl->gen = surface_gen;

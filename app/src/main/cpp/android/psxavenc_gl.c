@@ -502,12 +502,12 @@ bool psx_gl_render_yuv420p(psx_gl_renderer_t *r,
 		if (!eglMakeCurrent(r->display, r->surface, r->surface, r->context)) {
 			EGLint e = eglGetError();
 			record_egl_error(r, "eglMakeCurrent(render)", e);
-			if (e == EGL_CONTEXT_LOST) {
+			if (e == EGL_CONTEXT_LOST || e == EGL_BAD_CONTEXT || e == EGL_BAD_ACCESS) {
 				destroy_egl_surface(r);
-				if (r->context != EGL_NO_CONTEXT) {
+				if (e != EGL_BAD_ACCESS && r->context != EGL_NO_CONTEXT) {
 					eglDestroyContext(r->display, r->context);
-					r->context = EGL_NO_CONTEXT;
 				}
+				r->context = EGL_NO_CONTEXT;
 				reset_gl_handles(r);
 				set_str(r->egl_status, sizeof(r->egl_status), "CONTEXT_LOST");
 			} else {
@@ -612,6 +612,13 @@ bool psx_gl_render_yuv420p(psx_gl_renderer_t *r,
 	return true;
 }
 
+void psx_gl_release_thread(psx_gl_renderer_t *r) {
+	if (!r || r->display == EGL_NO_DISPLAY) return;
+	if (eglGetCurrentContext() == r->context && r->context != EGL_NO_CONTEXT) {
+		eglMakeCurrent(r->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+	}
+}
+
 void psx_gl_clear(psx_gl_renderer_t *r) {
 	if (!r || !r->window || r->surface == EGL_NO_SURFACE) return;
 	if (!eglMakeCurrent(r->display, r->surface, r->surface, r->context)) return;
@@ -619,6 +626,7 @@ void psx_gl_clear(psx_gl_renderer_t *r) {
 	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
 	glClear(GL_COLOR_BUFFER_BIT);
 	eglSwapBuffers(r->display, r->surface);
+	psx_gl_release_thread(r);
 }
 
 int psx_gl_get_surface_width(const psx_gl_renderer_t *r) {

@@ -1,4 +1,6 @@
 #include "psxavenc_preview_internal.h"
+#include "psxavenc_api.h"
+#include "psxavenc_log.h"
 
 #include <libavutil/channel_layout.h>
 #include <libavutil/opt.h>
@@ -42,7 +44,7 @@ bool pv_ff_open(psx_preview_t *p, int fd, const char *name_hint) {
 	psxavenc_avio_fd_ctx_t *avio = NULL;
 
 	if (psxavenc_avio_open_fd(fd, name_hint, &fmt, &avio, &err) != PSXAVENC_OK) {
-		snprintf(p->error_msg, sizeof(p->error_msg), "%s", err.message[0] ? err.message : "Unsupported or damaged media file");
+		snprintf(p->error_msg, sizeof(p->error_msg), "%.255s", err.message[0] ? err.message : "Unsupported or damaged media file");
 		return false;
 	}
 

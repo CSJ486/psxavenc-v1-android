@@ -27,7 +27,8 @@ if ! command -v "${CC}" >/dev/null 2>&1; then
   exit 0
 fi
 
-"${CC}" -std=c11 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -pthread \
+"${CC}" -std=c11 -O1 -g -D_POSIX_C_SOURCE=200809L -fsanitize=address,undefined -fno-omit-frame-pointer -pthread \
+  -Wall -Wextra \
   -I"${SCRIPT_DIR}/include" \
   -I"${ROOT_DIR}/app/src/main/cpp/android" \
   -I"${ROOT_DIR}/app/src/main/cpp/psxavenc-adp/libpsxav" \
@@ -37,6 +38,7 @@ fi
   "${ROOT_DIR}/app/src/main/cpp/android/psxavenc_preview.c" \
   "${ROOT_DIR}/app/src/main/cpp/android/psxavenc_preview_ff.c" \
   "${ROOT_DIR}/app/src/main/cpp/android/psxavenc_psxdec.c" \
+  "${ROOT_DIR}/app/src/main/cpp/android/psxavenc_log.c" \
   "${ROOT_DIR}/app/src/main/cpp/android/psxavenc_avio.c" \
   "${ROOT_DIR}/app/src/main/cpp/psxavenc-adp/libpsxav/cdrom.c" \
   "${ROOT_DIR}/app/src/main/cpp/psxavenc-adp/libpsxav/adpcm.c" \

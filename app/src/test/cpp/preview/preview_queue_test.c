@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -29,18 +30,38 @@ void psx_gl_destroy(psx_gl_renderer_t *gl) {
 	free(gl);
 }
 
-void psx_gl_set_window(psx_gl_renderer_t *gl, ANativeWindow *window) {
+bool psx_gl_set_window(psx_gl_renderer_t *gl, ANativeWindow *window) {
 	(void)gl;
 	(void)window;
+	return true;
 }
 
-int psx_gl_render_yuv420p(psx_gl_renderer_t *gl, const uint8_t *y, const uint8_t *u, const uint8_t *v,
-                           int y_stride, int u_stride, int v_stride,
-                           int width, int height, int scale_mode, bool full_range) {
-	(void)gl; (void)y; (void)u; (void)v;
-	(void)y_stride; (void)u_stride; (void)v_stride;
+bool psx_gl_render_yuv420p(psx_gl_renderer_t *r,
+                           const uint8_t *y, int y_stride,
+                           const uint8_t *u, int u_stride,
+                           const uint8_t *v, int v_stride,
+                           int width, int height,
+                           int scale_mode,
+                           bool full_range,
+                           bool *out_surface_lost) {
+	(void)r; (void)y; (void)y_stride; (void)u; (void)u_stride; (void)v; (void)v_stride;
 	(void)width; (void)height; (void)scale_mode; (void)full_range;
-	return 0;
+	if (out_surface_lost) *out_surface_lost = false;
+	return true;
+}
+
+void psx_gl_clear(psx_gl_renderer_t *r) {
+	(void)r;
+}
+
+int psx_gl_get_surface_width(const psx_gl_renderer_t *r) {
+	(void)r;
+	return 320;
+}
+
+int psx_gl_get_surface_height(const psx_gl_renderer_t *r) {
+	(void)r;
+	return 240;
 }
 
 /* 1. Invalid handle guards and NULL safety */
@@ -247,7 +268,7 @@ typedef struct {
 	size_t target_bytes;
 	size_t bytes_pushed;
 	size_t bytes_pulled;
-	bool error;
+	_Atomic bool error;
 } thread_test_ctx_t;
 
 static void *producer_worker(void *arg) {

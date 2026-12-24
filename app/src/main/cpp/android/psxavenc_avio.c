@@ -39,7 +39,11 @@ static int avio_fd_read(void *opaque, uint8_t *buf, int buf_size) {
 	}
 }
 
+#if defined(LIBAVFORMAT_VERSION_MAJOR) && LIBAVFORMAT_VERSION_MAJOR >= 61
 static int avio_fd_write(void *opaque, const uint8_t *buf, int buf_size) {
+#else
+static int avio_fd_write(void *opaque, uint8_t *buf, int buf_size) {
+#endif
 	psxavenc_avio_fd_ctx_t *ctx = (psxavenc_avio_fd_ctx_t *)opaque;
 	if (ctx == NULL || ctx->dup_fd < 0) {
 		return AVERROR(EBADF);

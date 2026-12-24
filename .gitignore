@@ -39,6 +39,7 @@ ffbuild/
 build-host/
 .build-outputs/
 .android-preview/
+app/src/main/jniLibs/
 
 # Compiled FFmpeg & C/C++ artifacts
 *.o

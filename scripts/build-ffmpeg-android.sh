@@ -402,8 +402,42 @@ validate_abi_outputs() {
         echo "ERROR: Missing ${prefix}/BUILD_INFO.txt for ${abi}" >&2
         return 1
     fi
+    if ! grep -qxF "FFMPEG_VERSION=${FFMPEG_VERSION}" "${prefix}/BUILD_INFO.txt"; then
+        echo "ERROR: FFmpeg version mismatch in ${prefix}/BUILD_INFO.txt (expected ${FFMPEG_VERSION})" >&2
+        return 1
+    fi
+    if ! grep -qxF "FFMPEG_SHA256=${FFMPEG_SHA256}" "${prefix}/BUILD_INFO.txt"; then
+        echo "ERROR: FFmpeg source SHA-256 mismatch in ${prefix}/BUILD_INFO.txt (expected ${FFMPEG_SHA256})" >&2
+        return 1
+    fi
 
-    echo "VALIDATED [${abi}]: all 5 static libraries & headers verified (${expected_mach})"
+    local nm_bin=""
+    if [ -n "${BIN_DIR:-}" ] && [ -x "${BIN_DIR}/llvm-nm" ]; then
+        nm_bin="${BIN_DIR}/llvm-nm"
+    elif command -v llvm-nm >/dev/null 2>&1; then
+        nm_bin="$(command -v llvm-nm)"
+    elif command -v nm >/dev/null 2>&1; then
+        nm_bin="$(command -v nm)"
+    fi
+    if [ -n "${nm_bin}" ] && [ -x "${nm_bin}" ]; then
+        local avc_syms avf_syms
+        avc_syms="$("${nm_bin}" --defined-only "${prefix}/lib/libavcodec.a" 2>/dev/null || true)"
+        avf_syms="$("${nm_bin}" --defined-only "${prefix}/lib/libavformat.a" 2>/dev/null || true)"
+        for sym in ff_mdec_decoder ff_adpcm_xa_decoder ff_adpcm_psx_decoder; do
+            if ! printf '%s\n' "${avc_syms}" | grep -qE "[[:space:]]${sym}$"; then
+                echo "ERROR: Missing required decoder symbol '${sym}' in ${prefix}/lib/libavcodec.a" >&2
+                return 1
+            fi
+        done
+        for sym in ff_str_demuxer ff_xa_demuxer; do
+            if ! printf '%s\n' "${avf_syms}" | grep -qE "[[:space:]]${sym}$"; then
+                echo "ERROR: Missing required demuxer symbol '${sym}' in ${prefix}/lib/libavformat.a" >&2
+                return 1
+            fi
+        done
+    fi
+
+    echo "VALIDATED [${abi}]: all 5 static libraries, headers, SHA-256 lock, and PSX decoders/demuxers verified (${expected_mach})"
 }
 
 build_abi() {

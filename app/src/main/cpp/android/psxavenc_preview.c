@@ -1,3 +1,16 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE
+#endif
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+
+#include <sys/types.h>
+#include <unistd.h>
+
 #include "psxavenc_preview_internal.h"
 #include "args.h"
 #include "libpsxav.h"
@@ -9,7 +22,6 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
-#include <unistd.h>
 
 static const uint8_t PV_CD_SYNC[12] = {
 	0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00
@@ -542,7 +554,10 @@ static void *render_thread_fn(void *arg) {
 		if (diff_ms > 8) {
 			int64_t sleep_us = (diff_ms > 40 ? 40 : diff_ms) * 1000;
 			pthread_mutex_unlock(&p->mu);
-			usleep((useconds_t)sleep_us);
+			struct timespec req;
+			req.tv_sec = (time_t)(sleep_us / 1000000L);
+			req.tv_nsec = (long)((sleep_us % 1000000L) * 1000L);
+			nanosleep(&req, NULL);
 			continue;
 		}
 

@@ -87,6 +87,7 @@ static int detect_psx_format(int fd, int64_t file_size, psxavenc_psx_probe_t *ou
 			out->total_sectors = (apcm_size >= 8 && out->sector_size > 0) ? (int64_t)((apcm_size - 8) / (uint32_t)out->sector_size) : 0;
 			int spb = (out->bits_per_sample == 8) ? 2016 : 4032;
 			if (out->channels == 2) spb /= 2;
+			(void)spb;
 			uint32_t frames = be32(buf + 22);
 			if (out->sample_rate > 0) {
 				out->duration_sec = (double)frames / (double)out->sample_rate;

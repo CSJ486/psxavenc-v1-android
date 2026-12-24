@@ -8,7 +8,20 @@ val ffmpegRoot = file(System.getenv("FFMPEG_ROOT") ?: "${rootDir}/.build/ffmpeg"
 val hasAllFfmpegAbis = supportedAbis.all { abi ->
   file("$ffmpegRoot/$abi/lib/libavformat.a").exists()
 }
-val enableNativeBuild = hasAllFfmpegAbis || project.hasProperty("forceNativeBuild")
+val usePrebuiltJniLibs = project.hasProperty("usePrebuiltJniLibs") && !project.hasProperty("forceNativeBuild")
+val enableNativeBuild = !usePrebuiltJniLibs && (hasAllFfmpegAbis || project.hasProperty("forceNativeBuild"))
+val nativePackagingEnabled = enableNativeBuild || usePrebuiltJniLibs
+
+if (usePrebuiltJniLibs) {
+  supportedAbis.forEach { abi ->
+    val prebuilt = file("src/main/jniLibs/$abi/libpsxavenc.so")
+    if (!prebuilt.exists() || prebuilt.length() <= 0L) {
+      throw GradleException(
+        "Missing prebuilt native library at ${prebuilt.path} while -PusePrebuiltJniLibs=true is set."
+      )
+    }
+  }
+}
 
 android {
   namespace = "com.csj486.psxencoderandroidv1"
@@ -26,15 +39,17 @@ android {
     versionName = "2.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-    buildConfigField("boolean", "NATIVE_BUILD_ENABLED", enableNativeBuild.toString())
+    buildConfigField("boolean", "NATIVE_BUILD_ENABLED", nativePackagingEnabled.toString())
     buildConfigField("String", "UPSTREAM_REPO", "\"https://github.com/John-Spier/psxavenc-adp\"")
     buildConfigField("String", "UPSTREAM_COMMIT", "\"d014a2f322238f31ae46304f37f6dc69241372a6\"")
     buildConfigField("String", "FFMPEG_VERSION", "\"8.0.1\"")
 
-    if (enableNativeBuild) {
+    if (nativePackagingEnabled) {
       ndk {
         abiFilters += supportedAbis
       }
+    }
+    if (enableNativeBuild) {
       externalNativeBuild {
         cmake {
           arguments += listOf(

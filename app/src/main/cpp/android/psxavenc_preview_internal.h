@@ -1,10 +1,25 @@
 #ifndef PSXAVENC_PREVIEW_INTERNAL_H
 #define PSXAVENC_PREVIEW_INTERNAL_H
 
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE
+#endif
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+
+#include <sys/types.h>
+#include <unistd.h>
+
 #include "psxavenc_preview.h"
 #include "psxavenc_gl.h"
 #include "psxavenc_avio.h"
 #include "psxavenc_psxdec.h"
+#include "psxavenc_api.h"
+#include "psxavenc_log.h"
 
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>

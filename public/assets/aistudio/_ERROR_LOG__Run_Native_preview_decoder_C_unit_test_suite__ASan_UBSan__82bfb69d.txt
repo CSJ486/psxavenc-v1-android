@@ -1,0 +1,115 @@
+=== Compiling PSX Preview Native C Unit Test Suite (ASan + UBSan) ===
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/test/cpp/preview/preview_queue_test.c:32:6: error: conflicting types for ‘psx_gl_set_window’; have ‘void(psx_gl_renderer_t *, ANativeWindow *)’ {aka ‘void(struct psx_gl_renderer_s *, ANativeWindow *)’}
+   32 | void psx_gl_set_window(psx_gl_renderer_t *gl, ANativeWindow *window) {
+      |      ^~~~~~~~~~~~~~~~~
+In file included from /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview_internal.h:5,
+                 from /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/test/cpp/preview/preview_queue_test.c:16:
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.h:25:6: note: previous declaration of ‘psx_gl_set_window’ with type ‘_Bool(psx_gl_renderer_t *, ANativeWindow *)’ {aka ‘_Bool(struct psx_gl_renderer_s *, ANativeWindow *)’}
+   25 | bool psx_gl_set_window(psx_gl_renderer_t *r, ANativeWindow *window);
+      |      ^~~~~~~~~~~~~~~~~
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/test/cpp/preview/preview_queue_test.c:37:5: error: conflicting types for ‘psx_gl_render_yuv420p’; have ‘int(psx_gl_renderer_t *, const uint8_t *, const uint8_t *, const uint8_t *, int,  int,  int,  int,  int,  int,  _Bool)’ {aka ‘int(struct psx_gl_renderer_s *, const unsigned char *, const unsigned char *, const unsigned char *, int,  int,  int,  int,  int,  int,  _Bool)’}
+   37 | int psx_gl_render_yuv420p(psx_gl_renderer_t *gl, const uint8_t *y, const uint8_t *u, const uint8_t *v,
+      |     ^~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_gl.h:29:6: note: previous declaration of ‘psx_gl_render_yuv420p’ with type ‘_Bool(psx_gl_renderer_t *, const uint8_t *, int,  const uint8_t *, int,  const uint8_t *, int,  int,  int,  int,  _Bool,  _Bool *)’ {aka ‘_Bool(struct psx_gl_renderer_s *, const unsigned char *, int,  const unsigned char *, int,  const unsigned char *, int,  int,  int,  int,  _Bool,  _Bool *)’}
+   29 | bool psx_gl_render_yuv420p(psx_gl_renderer_t *r,
+      |      ^~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview.c: In function ‘psx_demux_loop’:
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview.c:179:23: error: ‘off_t’ undeclared (first use in this function)
+  179 |         lseek(p->fd, (off_t)p->data_offset, SEEK_SET);
+      |                       ^~~~~
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview.c:179:23: note: each undeclared identifier is reported only once for each function it appears in
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview.c:179:29: error: expected ‘)’ before ‘p’
+  179 |         lseek(p->fd, (off_t)p->data_offset, SEEK_SET);
+      |              ~              ^
+      |                             )
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview.c:179:9: error: too few arguments to function ‘lseek’
+  179 |         lseek(p->fd, (off_t)p->data_offset, SEEK_SET);
+      |         ^~~~~
+In file included from /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview.c:12:
+/usr/include/unistd.h:339:16: note: declared here
+  339 | extern __off_t lseek (int __fd, __off_t __offset, int __whence) __THROW;
+      |                ^~~~~
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview.c:247:45: error: expected ‘)’ before ‘new_off’
+  247 |                         lseek(p->fd, (off_t)new_off, SEEK_SET);
+      |                              ~              ^~~~~~~
+      |                                             )
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview.c:247:25: error: too few arguments to function ‘lseek’
+  247 |                         lseek(p->fd, (off_t)new_off, SEEK_SET);
+      |                         ^~~~~
+/usr/include/unistd.h:339:16: note: declared here
+  339 | extern __off_t lseek (int __fd, __off_t __offset, int __whence) __THROW;
+      |                ^~~~~
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview.c: In function ‘render_thread_fn’:
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview.c:545:25: warning: implicit declaration of function ‘usleep’; did you mean ‘sleep’? [-Wimplicit-function-declaration]
+  545 |                         usleep((useconds_t)sleep_us);
+      |                         ^~~~~~
+      |                         sleep
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview.c:545:33: error: ‘useconds_t’ undeclared (first use in this function)
+  545 |                         usleep((useconds_t)sleep_us);
+      |                                 ^~~~~~~~~~
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview.c:545:44: error: expected ‘)’ before ‘sleep_us’
+  545 |                         usleep((useconds_t)sleep_us);
+      |                               ~            ^~~~~~~~
+      |                                            )
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview.c: In function ‘psx_preview_start’:
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview.c:978:31: error: ‘off_t’ undeclared (first use in this function)
+  978 |                 lseek(p->fd, (off_t)p->data_offset, SEEK_SET);
+      |                               ^~~~~
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview.c:978:37: error: expected ‘)’ before ‘p’
+  978 |                 lseek(p->fd, (off_t)p->data_offset, SEEK_SET);
+      |                      ~              ^
+      |                                     )
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview.c:978:17: error: too few arguments to function ‘lseek’
+  978 |                 lseek(p->fd, (off_t)p->data_offset, SEEK_SET);
+      |                 ^~~~~
+/usr/include/unistd.h:339:16: note: declared here
+  339 | extern __off_t lseek (int __fd, __off_t __offset, int __whence) __THROW;
+      |                ^~~~~
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview.c: In function ‘psx_preview_stop’:
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview.c:1045:31: error: ‘off_t’ undeclared (first use in this function)
+ 1045 |                 lseek(p->fd, (off_t)p->data_offset, SEEK_SET);
+      |                               ^~~~~
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview.c:1045:37: error: expected ‘)’ before ‘p’
+ 1045 |                 lseek(p->fd, (off_t)p->data_offset, SEEK_SET);
+      |                      ~              ^
+      |                                     )
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview.c:1045:17: error: too few arguments to function ‘lseek’
+ 1045 |                 lseek(p->fd, (off_t)p->data_offset, SEEK_SET);
+      |                 ^~~~~
+/usr/include/unistd.h:339:16: note: declared here
+  339 | extern __off_t lseek (int __fd, __off_t __offset, int __whence) __THROW;
+      |                ^~~~~
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview_ff.c: In function ‘pv_ff_open’:
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview_ff.c:40:9: warning: implicit declaration of function ‘psxavenc_error_clear’ [-Wimplicit-function-declaration]
+   40 |         psxavenc_error_clear(&err);
+      |         ^~~~~~~~~~~~~~~~~~~~
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview_ff.c:45:63: warning: ‘%s’ directive output may be truncated writing up to 511 bytes into a region of size 256 [-Wformat-truncation=]
+   45 |                 snprintf(p->error_msg, sizeof(p->error_msg), "%s", err.message[0] ? err.message : "Unsupported or damaged media file");
+      |                                                               ^~
+In file included from /usr/include/stdio.h:980,
+                 from /usr/include/x86_64-linux-gnu/libavformat/avformat.h:310,
+                 from /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_avio.h:5,
+                 from /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview_internal.h:6,
+                 from /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview_ff.c:1:
+In function ‘snprintf’,
+    inlined from ‘pv_ff_open’ at /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_preview_ff.c:45:3:
+/usr/include/x86_64-linux-gnu/bits/stdio2.h:54:10: note: ‘__builtin_snprintf’ output between 1 and 512 bytes into a destination of size 256
+   54 |   return __builtin___snprintf_chk (__s, __n, __USE_FORTIFY_LEVEL - 1,
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   55 |                                    __glibc_objsize (__s), __fmt,
+      |                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   56 |                                    __va_arg_pack ());
+      |                                    ~~~~~~~~~~~~~~~~~
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_avio.c: In function ‘psxavenc_avio_open_fd_write’:
+/home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_avio.c:287:62: warning: passing argument 6 of ‘avio_alloc_context’ from incompatible pointer type [-Wincompatible-pointer-types]
+  287 |                 avio_buf, AVIO_FD_BUFFER_SIZE, 1, ctx, NULL, avio_fd_write, seekable ? avio_fd_seek : NULL
+      |                                                              ^~~~~~~~~~~~~
+      |                                                              |
+      |                                                              int (*)(void *, const uint8_t *, int) {aka int (*)(void *, const unsigned char *, int)}
+In file included from /usr/include/x86_64-linux-gnu/libavformat/avformat.h:319,
+                 from /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_avio.h:5,
+                 from /home/runner/work/psxavenc-v1-android/psxavenc-v1-android/app/src/main/cpp/android/psxavenc_avio.c:2:
+/usr/include/x86_64-linux-gnu/libavformat/avio.h:420:25: note: expected ‘int (*)(void *, uint8_t *, int)’ {aka ‘int (*)(void *, unsigned char *, int)’} but argument is of type ‘int (*)(void *, const uint8_t *, int)’ {aka ‘int (*)(void *, const unsigned char *, int)’}
+  420 |                   int (*write_packet)(void *opaque, uint8_t *buf, int buf_size),
+      |                   ~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ERROR: Process completed with exit code 1.

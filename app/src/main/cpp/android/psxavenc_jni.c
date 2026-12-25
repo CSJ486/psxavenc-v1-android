@@ -455,6 +455,11 @@ static jint jni_read_preview_audio(JNIEnv *env, jclass clazz, jlong handle,
 	return (jint)psx_preview_read_audio_pcm(p, (uint8_t *)addr, (int)maxBytes);
 }
 
+static void jni_set_preview_audio_delay_ms(JNIEnv *env, jclass clazz, jlong handle, jlong delayMs) {
+	(void)env; (void)clazz;
+	psx_preview_set_audio_delay_ms(as_preview(handle), (int64_t)delayMs);
+}
+
 static const JNINativeMethod NATIVE_METHODS[] = {
 	{ "nativeGetBuildInfoJson", "()Ljava/lang/String;", (void *)jni_get_build_info_json },
 	{ "nativeGetConverterCapsJson", "()Ljava/lang/String;", (void *)jni_get_converter_caps_json },
@@ -480,7 +485,8 @@ static const JNINativeMethod NATIVE_METHODS[] = {
 	{ "nativeReleasePreview", "(J)V", (void *)jni_release_preview },
 	{ "nativeSetPreviewSurface", "(JLandroid/view/Surface;)V", (void *)jni_set_preview_surface },
 	{ "nativeSetPreviewOptions", "(JIZZ)V", (void *)jni_set_preview_options },
-	{ "nativeReadPreviewAudio", "(JLjava/nio/ByteBuffer;I)I", (void *)jni_read_preview_audio }
+	{ "nativeReadPreviewAudio", "(JLjava/nio/ByteBuffer;I)I", (void *)jni_read_preview_audio },
+	{ "nativeSetPreviewAudioDelayMs", "(JJ)V", (void *)jni_set_preview_audio_delay_ms }
 };
 
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {

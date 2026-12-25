@@ -158,6 +158,42 @@ static bool pv_copy_vframe(pv_vframe_t *dst, const pv_vframe_t *src) {
 	return true;
 }
 
+static void pv_swap_vframe(pv_vframe_t *a, pv_vframe_t *b) {
+	pv_vframe_t tmp = *a;
+	*a = *b;
+	*b = tmp;
+}
+
+int64_t pv_frame_duration_ms(const psx_preview_t *p) {
+	if (p && p->fps_num > 0 && p->fps_den > 0) {
+		int64_t d = (1000LL * (int64_t)p->fps_den) / (int64_t)p->fps_num;
+		if (d < 8) d = 8;
+		if (d > 250) d = 250;
+		return d;
+	}
+	return 66;
+}
+
+int64_t pv_calc_next_vpts_locked(psx_preview_t *p, int64_t raw_pts_ms, bool has_pts) {
+	int64_t dur = pv_frame_duration_ms(p);
+	if (has_pts) {
+		p->last_video_pts_ms = raw_pts_ms;
+		return raw_pts_ms;
+	}
+	int64_t next = (p->last_video_pts_ms != INT64_MIN) ? (p->last_video_pts_ms + dur) : 0;
+	p->last_video_pts_ms = next;
+	return next;
+}
+
+void pv_reset_audio_clock_locked(psx_preview_t *p, int64_t anchor_ms) {
+	if (anchor_ms < 0) anchor_ms = 0;
+	p->audio_frames_played = (p->sample_rate > 0)
+		? (anchor_ms * (int64_t)p->sample_rate) / 1000LL : 0;
+	p->audio_output_delay_ms = 0;
+	p->audio_clock_anchor_ms = anchor_ms;
+	p->audio_clock_anchor_sec = 0.0;
+}
+
 void pv_clear_queues_locked(psx_preview_t *p) {
 	for (int i = 0; i < PV_VPKT_CAP; i++) {
 		if (p->vpkts[i].ff_pkt) av_packet_free(&p->vpkts[i].ff_pkt);
@@ -240,26 +276,44 @@ static int64_t get_playback_clock_ms_locked(psx_preview_t *p) {
 	if (p->has_video && !p->audio_only && !p->first_vframe_rendered) {
 		return p->clock_base_ms;
 	}
-	double elapsed = pv_monotonic_sec() - p->clock_base_sec;
+	double now_sec = pv_monotonic_sec();
+	double elapsed = now_sec - p->clock_base_sec;
 	if (elapsed < 0.0) elapsed = 0.0;
 	int64_t mono_ms = p->clock_base_ms + (int64_t)(elapsed * 1000.0);
 	if (p->has_audio && p->sample_rate > 0 && p->audio_frames_played > 0) {
-		int64_t audio_ms = (p->audio_frames_played * 1000LL) / (int64_t)p->sample_rate;
+		int64_t raw_audio_ms = (p->audio_frames_played * 1000LL) / (int64_t)p->sample_rate;
+		int64_t delay_ms = p->audio_output_delay_ms;
+		if (delay_ms < 0) delay_ms = 0;
+		if (delay_ms > 1000) delay_ms = 1000;
+		int64_t heard_audio_ms = raw_audio_ms - delay_ms;
+		if (heard_audio_ms < 0) heard_audio_ms = 0;
+
 		if (p->has_video && !p->audio_only) {
-			/* Keep video pacing smooth on monotonic time; only pull back if audio lags heavily. */
-			if (!p->demux_eof && mono_ms > audio_ms + 250) {
-				return mono_ms - 120;
+			if (!p->demux_eof || p->pcm_count > 0) {
+				if (p->audio_clock_anchor_sec > 0.0) {
+					double a_el = now_sec - p->audio_clock_anchor_sec;
+					if (a_el < 0.0) a_el = 0.0;
+					int64_t est_ms = p->audio_clock_anchor_ms + (int64_t)(a_el * 1000.0);
+					int64_t lo = heard_audio_ms - 15;
+					if (lo < 0) lo = 0;
+					int64_t hi = heard_audio_ms + 35;
+					if (est_ms < lo) est_ms = lo;
+					if (est_ms > hi) est_ms = hi;
+					return est_ms;
+				}
+				return mono_ms;
 			}
-			return mono_ms;
+			/* Audio already drained at EOF: keep video advancing on monotonic time. */
+			return (mono_ms > heard_audio_ms) ? mono_ms : heard_audio_ms;
 		}
 		/* Clamp AudioTrack prefill lead so startup/seek never freezes audio-only position. */
-		if (audio_ms > mono_ms + 120) {
+		if (heard_audio_ms > mono_ms + 120) {
 			return mono_ms;
 		}
-		if (mono_ms > audio_ms + 300) {
+		if (mono_ms > heard_audio_ms + 300) {
 			return mono_ms - 150;
 		}
-		return audio_ms;
+		return heard_audio_ms;
 	}
 	return mono_ms;
 }
@@ -286,6 +340,8 @@ static void psx_demux_loop(psx_preview_t *p) {
 	int cur_ccnt = 0, cur_got = 0, cur_w = p->width, cur_h = p->height;
 	uint32_t cur_used = 0;
 	uint32_t cur_frame_no = 0;
+	uint32_t last_frame_no = 0;
+	bool have_last_frame_no = false;
 	bool cur_active = false;
 	int16_t pcm_tmp[4032 * 2];
 	uint8_t sec[2352];
@@ -318,7 +374,8 @@ static void psx_demux_loop(psx_preview_t *p) {
 			p->clock_base_sec = pv_monotonic_sec();
 			p->current_pos_ms = t_ms;
 			p->first_vframe_rendered = false;
-			p->audio_frames_played = (p->sample_rate > 0) ? (t_ms * (int64_t)p->sample_rate) / 1000LL : 0;
+			p->first_frame_wait_start_sec = 0.0;
+			pv_reset_audio_clock_locked(p, t_ms);
 			int64_t payload_sz = p->file_size - p->data_offset;
 			int64_t new_off = p->data_offset;
 			if (p->duration_ms > 0 && payload_sz > 0) {
@@ -334,11 +391,14 @@ static void psx_demux_loop(psx_preview_t *p) {
 				new_off = p->data_offset + rel;
 				if (new_off >= p->file_size) new_off = p->data_offset;
 			}
+			int64_t adj_ms = t_ms - p->video_lead_in_ms;
+			if (adj_ms < 0) adj_ms = 0;
 			v_frame_idx = (p->fps_num > 0 && p->fps_den > 0)
-				? (t_ms * (int64_t)p->fps_num) / (1000LL * (int64_t)p->fps_den) : 0;
+				? (adj_ms * (int64_t)p->fps_num) / (1000LL * (int64_t)p->fps_den) : 0;
 			memset(&xa_st, 0, sizeof(xa_st));
 			memset(spu_st, 0, sizeof(spu_st));
 			cur_ccnt = 0; cur_got = 0; cur_active = false;
+			have_last_frame_no = false;
 			memset(chunk_seen, 0, sizeof(chunk_seen));
 			pthread_mutex_unlock(&p->mu);
 			if (lseek(p->fd, (off_t)new_off, SEEK_SET) < 0) {
@@ -422,7 +482,9 @@ static void psx_demux_loop(psx_preview_t *p) {
 			if (ssz >= 2336) {
 				const uint8_t *sub = has_sync ? (sec + 16) : sec;
 				if (sub[2] & PSX_CDROM_SECTOR_XA_SUBMODE_AUDIO) {
-					if (!paused_preview && p->has_audio) {
+					bool match_primary = !p->has_primary_audio_filter ||
+					                     (sub[0] == p->primary_audio_file && sub[1] == p->primary_audio_chan);
+					if (!paused_preview && p->has_audio && match_primary) {
 						bool stereo = (sub[3] & 1) != 0;
 						int bps = (sub[3] & 16) ? 8 : 4;
 						int ch = stereo ? 2 : 1;
@@ -483,10 +545,16 @@ static void psx_demux_loop(psx_preview_t *p) {
 						if (cur_got >= cur_ccnt) {
 							size_t len = (cur_used > 0 && cur_used <= (uint32_t)cur_ccnt * 2016)
 								? (size_t)cur_used : (size_t)cur_ccnt * 2016;
-							int64_t pts = (p->fps_num > 0)
+							if (have_last_frame_no && cur_frame_no > last_frame_no + 1 &&
+							    (cur_frame_no - last_frame_no) <= 10) {
+								v_frame_idx += (int64_t)(cur_frame_no - last_frame_no - 1);
+							}
+							int64_t pts = p->video_lead_in_ms + ((p->fps_num > 0)
 								? (v_frame_idx * 1000LL * (int64_t)p->fps_den) / (int64_t)p->fps_num
-								: (v_frame_idx * 66LL);
+								: (v_frame_idx * 66LL));
 							v_frame_idx++;
+							last_frame_no = cur_frame_no;
+							have_last_frame_no = true;
 							pthread_mutex_lock(&p->mu);
 							pv_vpkt_push_locked(p, bs_acc, len, pts, cur_w, cur_h, NULL);
 							pthread_mutex_unlock(&p->mu);
@@ -625,14 +693,23 @@ static void *vdec_thread_fn(void *arg) {
 			}
 		}
 		int64_t clock_ms = get_playback_clock_ms_locked(p);
-		bool allow_drop = !is_ff && p->has_audio && p->first_vframe_rendered &&
-		                  p->frames_decoded > 0 && pts_ms > 0;
+		bool ff_intra_only = false;
+		if (is_ff && p->ff_v_ctx) {
+			ff_intra_only = (p->ff_v_ctx->codec_id == AV_CODEC_ID_RAWVIDEO) ||
+			                (p->ff_v_ctx->codec_descriptor &&
+			                 (p->ff_v_ctx->codec_descriptor->props & AV_CODEC_PROP_INTRA_ONLY) != 0);
+		}
+		bool allow_drop = p->has_audio && p->first_vframe_rendered &&
+		                  p->frames_decoded > 0 && pts_ms > 0 &&
+		                  (!is_ff || (ff_intra_only && p->vpkt_count > 2));
+		int64_t drop_lag_ms = is_ff ? 100 : 160;
 		pthread_cond_signal(&p->cv_vpkt_not_full);
 		pthread_mutex_unlock(&p->mu);
 
-		/* Drop excessively late MDEC frames before spending CPU on IDCT,
+		/* Drop excessively late MDEC or intra-only FFmpeg frames before spending CPU on decode/swscale,
 		 * but never drop the initial frame on startup or after a seek. */
-		if (allow_drop && pts_ms + 160 < clock_ms) {
+		if (allow_drop && pts_ms + drop_lag_ms < clock_ms) {
+			if (ff_pkt) av_packet_free(&ff_pkt);
 			pthread_mutex_lock(&p->mu);
 			p->frames_dropped++;
 			pthread_mutex_unlock(&p->mu);
@@ -703,6 +780,12 @@ static void *vdec_thread_fn(void *arg) {
 					p->vframe_count++;
 					p->frames_decoded++;
 					p->dec_fps_window_frames++;
+					double now_ex = pv_monotonic_sec();
+					if (now_ex - p->dec_fps_window_start_sec >= 0.5) {
+						p->decoded_fps = (double)p->dec_fps_window_frames / (now_ex - p->dec_fps_window_start_sec);
+						p->dec_fps_window_start_sec = now_ex;
+						p->dec_fps_window_frames = 0;
+					}
 					pthread_cond_signal(&p->cv_vframe_not_empty);
 					pthread_mutex_unlock(&p->mu);
 				}
@@ -912,13 +995,18 @@ static void *render_thread_fn(void *arg) {
 			continue;
 		}
 
-		pv_vframe_t *vf = &p->vframes[p->vframe_head];
+		int slot_idx = p->vframe_head;
+		pv_vframe_t *vf = &p->vframes[slot_idx];
 		bool is_first = !p->first_vframe_rendered;
 		if (!is_first && !paused_preview) {
 			int64_t clock_ms = get_playback_clock_ms_locked(p);
 			int64_t diff_ms = vf->pts_ms - clock_ms;
+			int64_t frame_dur_ms = pv_frame_duration_ms(p);
+			int64_t drop_limit = frame_dur_ms * 2;
+			if (drop_limit < 45) drop_limit = 45;
+			if (drop_limit > 120) drop_limit = 120;
 
-			if (diff_ms < -120) {
+			if (diff_ms < -drop_limit && (p->vframe_count > 1 || diff_ms < -150)) {
 				p->vframe_head = (p->vframe_head + 1) % PV_VFRAME_CAP;
 				p->vframe_count--;
 				p->frames_dropped++;
@@ -926,10 +1014,12 @@ static void *render_thread_fn(void *arg) {
 				pthread_mutex_unlock(&p->mu);
 				continue;
 			}
-			if (diff_ms > 12) {
-				int64_t wait_ms = diff_ms > 20 ? 20 : diff_ms;
+			if (diff_ms > 3) {
+				int64_t wait_ms = diff_ms - 1;
+				if (wait_ms > 20) wait_ms = 20;
 				struct timespec ts;
-				if (clock_gettime(CLOCK_REALTIME, &ts) == 0) {
+				clockid_t clk = p->cv_state_monotonic ? CLOCK_MONOTONIC : CLOCK_REALTIME;
+				if (clock_gettime(clk, &ts) == 0) {
 					ts.tv_sec += (time_t)(wait_ms / 1000LL);
 					ts.tv_nsec += (long)((wait_ms % 1000LL) * 1000000LL);
 					if (ts.tv_nsec >= 1000000000L) {
@@ -949,7 +1039,11 @@ static void *render_thread_fn(void *arg) {
 		bool full_range = vf->full_range;
 		int w = vf->width, h = vf->height;
 		int64_t pts = vf->pts_ms;
-		bool copied = (!audio_only && pv_copy_vframe(&local_vf, vf));
+		bool copied = false;
+		if (!audio_only && vf->y && vf->u && vf->v) {
+			pv_swap_vframe(&local_vf, vf);
+			copied = true;
+		}
 		pthread_mutex_unlock(&p->mu);
 
 		double ren_t0 = pv_monotonic_sec();
@@ -979,7 +1073,10 @@ static void *render_thread_fn(void *arg) {
 			continue;
 		}
 		if (lost) {
-			/* Keep this frame in vframes so it renders immediately once the surface reattaches! */
+			/* Swap this frame back into vframes so it renders immediately once the surface reattaches! */
+			if (copied && p->vframe_head == slot_idx && p->vframe_count > 0) {
+				pv_swap_vframe(&local_vf, &p->vframes[slot_idx]);
+			}
 			p->surface_attached = false;
 			p->surface_lost = true;
 			p->surface_lost_since_sec = now;
@@ -998,8 +1095,9 @@ static void *render_thread_fn(void *arg) {
 		}
 
 		if (rendered) {
-			/* Save last presented frame for instant redraw after surface recreation */
-			if (!audio_only && copied && pv_copy_vframe(&p->last_vframe, &local_vf)) {
+			/* Save last presented frame via zero-copy swap for instant redraw after surface recreation */
+			if (!audio_only && copied) {
+				pv_swap_vframe(&p->last_vframe, &local_vf);
 				p->has_last_vframe = true;
 			}
 			p->frames_rendered++;
@@ -1126,8 +1224,12 @@ typedef struct {
 	int64_t video_frames;
 	int64_t first_vframe_idx;
 	int64_t last_vframe_idx;
+	int64_t first_audio_idx;
 	int64_t audio_gap_sum;
 	int64_t audio_gap_count;
+	bool has_primary_audio;
+	uint8_t primary_audio_file;
+	uint8_t primary_audio_chan;
 	bool full_scan;
 } pv_sector_probe_t;
 
@@ -1135,6 +1237,7 @@ static void pv_probe_sectors(int fd, int64_t file_size, int sector_size, pv_sect
 	memset(out, 0, sizeof(*out));
 	out->first_vframe_idx = -1;
 	out->last_vframe_idx = -1;
+	out->first_audio_idx = -1;
 	if (sector_size <= 0 || file_size < sector_size) return;
 	out->total_sectors = file_size / (int64_t)sector_size;
 	const int64_t max_scan = 65536LL;
@@ -1178,6 +1281,10 @@ static void pv_probe_sectors(int fd, int64_t file_size, int sector_size, pv_sect
 						has_primary = true;
 						prim_file = sub[0];
 						prim_chan = sub[1];
+						out->has_primary_audio = true;
+						out->primary_audio_file = prim_file;
+						out->primary_audio_chan = prim_chan;
+						out->first_audio_idx = cur_idx;
 					}
 					if (sub[0] == prim_file && sub[1] == prim_chan) {
 						out->primary_audio_sectors++;
@@ -1241,6 +1348,18 @@ static void pv_apply_mode2_probe(psx_preview_t *p, int sector_size, const pv_sec
 		}
 	}
 	p->cd_sectors_per_sec = cd_sps;
+	p->has_primary_audio_filter = pr->has_primary_audio;
+	p->primary_audio_file = pr->primary_audio_file;
+	p->primary_audio_chan = pr->primary_audio_chan;
+	if (pr->has_video && pr->has_audio && pr->first_audio_idx >= 0 &&
+	    pr->first_vframe_idx > pr->first_audio_idx && cd_sps > 0) {
+		int64_t lead_ms = ((pr->first_vframe_idx - pr->first_audio_idx) * 1000LL) / (int64_t)cd_sps;
+		if (lead_ms < 0) lead_ms = 0;
+		if (lead_ms > 2000) lead_ms = 2000;
+		p->video_lead_in_ms = lead_ms;
+	} else {
+		p->video_lead_in_ms = 0;
+	}
 
 	if (!pr->has_video && pr->has_audio && pr->sample_rate > 0) {
 		int64_t frames_per_sec = pv_xa_frames_per_sector(pr->bits_per_sample, pr->channels >= 2);
@@ -1447,13 +1566,26 @@ psx_preview_t *psx_preview_create(void) {
 	pthread_cond_init(&p->cv_vframe_not_empty, NULL);
 	pthread_cond_init(&p->cv_pcm_not_full, NULL);
 	pthread_cond_init(&p->cv_pcm_not_empty, NULL);
-	pthread_cond_init(&p->cv_state, NULL);
+	pthread_condattr_t cattr;
+	p->cv_state_monotonic = false;
+	if (pthread_condattr_init(&cattr) == 0) {
+		if (pthread_condattr_setclock(&cattr, CLOCK_MONOTONIC) == 0 &&
+		    pthread_cond_init(&p->cv_state, &cattr) == 0) {
+			p->cv_state_monotonic = true;
+		}
+		pthread_condattr_destroy(&cattr);
+	}
+	if (!p->cv_state_monotonic) {
+		pthread_cond_init(&p->cv_state, NULL);
+	}
 	p->fd = -1;
 	p->psx_format = -1;
 	p->ff_v_idx = -1;
 	p->ff_a_idx = -1;
 	p->loop_point_ms = -1;
 	p->volume = 1.0f;
+	p->video_anchor_ms = INT64_MIN;
+	p->last_video_pts_ms = INT64_MIN;
 	snprintf(p->decoder_status, sizeof(p->decoder_status), "IDLE");
 	p->pcm_ring = calloc(1, PV_PCM_RING_BYTES);
 	p->gl = psx_gl_create();
@@ -1508,10 +1640,19 @@ static void close_media_unlocked(psx_preview_t *p) {
 	p->bs_version = 0;
 	p->sample_rate = p->channels = p->bits_per_sample = 0;
 	p->current_pos_ms = 0;
-	p->audio_frames_played = 0;
+	pv_reset_audio_clock_locked(p, 0);
 	p->first_vframe_rendered = false;
+	p->first_frame_wait_start_sec = 0.0;
+	p->audio_sync_pending = false;
+	p->audio_sync_skipped_pkts = 0;
+	p->video_anchor_ms = INT64_MIN;
+	p->last_video_pts_ms = INT64_MIN;
 	p->has_last_vframe = false;
 	p->cd_sectors_per_sec = 0;
+	p->has_primary_audio_filter = false;
+	p->primary_audio_file = 0;
+	p->primary_audio_chan = 0;
+	p->video_lead_in_ms = 0;
 	p->demux_eof = p->video_dec_eof = false;
 	p->stop_req = p->cancel_req = false;
 	p->resume_after_surface = false;
@@ -1767,6 +1908,15 @@ void psx_preview_set_volume(psx_preview_t *p, float volume, bool muted) {
 	pthread_mutex_unlock(&p->mu);
 }
 
+void psx_preview_set_audio_delay_ms(psx_preview_t *p, int64_t delay_ms) {
+	if (!p) return;
+	if (delay_ms < 0) delay_ms = 0;
+	if (delay_ms > 1000) delay_ms = 1000;
+	pthread_mutex_lock(&p->mu);
+	p->audio_output_delay_ms = delay_ms;
+	pthread_mutex_unlock(&p->mu);
+}
+
 int psx_preview_start(psx_preview_t *p) {
 	if (!p) return -1;
 	pthread_mutex_lock(&p->mu);
@@ -1802,6 +1952,10 @@ int psx_preview_start(psx_preview_t *p) {
 	p->has_pending_seek = false;
 	p->seek_preview_frame = false;
 	p->seek_sync_audio_pts = (pending_seek && p->use_ffmpeg_demux);
+	p->audio_sync_pending = p->use_ffmpeg_demux && p->has_audio;
+	p->audio_sync_skipped_pkts = 0;
+	p->video_anchor_ms = INT64_MIN;
+	p->last_video_pts_ms = INT64_MIN;
 	p->surface_lost = false;
 	p->resume_after_surface = false;
 	p->state = (!p->surface_attached && p->has_video && !p->audio_only)
@@ -1811,15 +1965,17 @@ int psx_preview_start(psx_preview_t *p) {
 	}
 	p->clock_base_ms = start_ms;
 	p->current_pos_ms = start_ms;
-	p->audio_frames_played = (pending_seek && p->sample_rate > 0)
-		? (start_ms * (int64_t)p->sample_rate) / 1000LL : 0;
+	pv_reset_audio_clock_locked(p, pending_seek ? start_ms : 0);
 	p->first_vframe_rendered = false;
+	p->first_frame_wait_start_sec = 0.0;
 	p->has_last_vframe = false;
 	p->clock_base_sec = pv_monotonic_sec();
 	p->fps_window_start_sec = p->clock_base_sec;
 	p->fps_window_frames = 0;
+	p->measured_fps = 0.0;
 	p->dec_fps_window_start_sec = p->clock_base_sec;
 	p->dec_fps_window_frames = 0;
+	p->decoded_fps = 0.0;
 	p->threads_running = true;
 
 	bool hv = p->has_video;
@@ -1859,8 +2015,15 @@ int psx_preview_resume(psx_preview_t *p) {
 	if (!p) return -1;
 	pthread_mutex_lock(&p->mu);
 	if (p->state == PV_STATE_PAUSED) {
+		double now = pv_monotonic_sec();
 		p->clock_base_ms = p->current_pos_ms;
-		p->clock_base_sec = pv_monotonic_sec();
+		p->clock_base_sec = now;
+		p->audio_clock_anchor_ms = p->current_pos_ms;
+		p->audio_clock_anchor_sec = 0.0;
+		p->fps_window_start_sec = now;
+		p->fps_window_frames = 0;
+		p->dec_fps_window_start_sec = now;
+		p->dec_fps_window_frames = 0;
 		if (!p->surface_attached && p->has_video && !p->audio_only) {
 			p->resume_after_surface = true;
 			p->state = PV_STATE_SURFACE_LOST;
@@ -1881,8 +2044,13 @@ int psx_preview_stop(psx_preview_t *p) {
 	pthread_mutex_lock(&p->mu);
 	pv_clear_queues_locked(p);
 	p->current_pos_ms = 0;
-	p->audio_frames_played = 0;
+	pv_reset_audio_clock_locked(p, 0);
 	p->first_vframe_rendered = false;
+	p->first_frame_wait_start_sec = 0.0;
+	p->audio_sync_pending = false;
+	p->audio_sync_skipped_pkts = 0;
+	p->video_anchor_ms = INT64_MIN;
+	p->last_video_pts_ms = INT64_MIN;
 	p->has_last_vframe = false;
 	p->demux_eof = p->video_dec_eof = false;
 	p->demux_exited = p->vdec_exited = p->render_exited = false;
@@ -1926,15 +2094,23 @@ int psx_preview_seek(psx_preview_t *p, int64_t target_ms) {
 	p->seek_target_ms = target_ms;
 	p->seek_req = true;
 	p->seek_sync_audio_pts = p->use_ffmpeg_demux;
+	p->audio_sync_pending = p->use_ffmpeg_demux && p->has_audio;
+	p->audio_sync_skipped_pkts = 0;
+	p->video_anchor_ms = INT64_MIN;
+	p->last_video_pts_ms = INT64_MIN;
 	p->seek_preview_frame = (was_paused && p->has_video && !p->audio_only);
 	p->demux_eof = false;
 	p->video_dec_eof = false;
 	p->current_pos_ms = target_ms;
 	p->clock_base_ms = target_ms;
 	p->clock_base_sec = pv_monotonic_sec();
+	p->fps_window_start_sec = p->clock_base_sec;
+	p->fps_window_frames = 0;
+	p->dec_fps_window_start_sec = p->clock_base_sec;
+	p->dec_fps_window_frames = 0;
 	p->first_vframe_rendered = false;
-	p->audio_frames_played = (p->sample_rate > 0)
-		? (target_ms * (int64_t)p->sample_rate) / 1000LL : 0;
+	p->first_frame_wait_start_sec = 0.0;
+	pv_reset_audio_clock_locked(p, target_ms);
 
 	if (!p->threads_running) {
 		p->has_pending_seek = true;
@@ -2022,6 +2198,20 @@ int psx_preview_read_audio_pcm(psx_preview_t *p, uint8_t *out_buf, int max_bytes
 		return 0;
 	}
 
+	/* Hold initial audio consumption briefly until video frame 0 renders so EGL/decoder
+	 * startup never puts audio ahead of video. Release early on high ring fill or timeout. */
+	if (p->has_video && !p->audio_only && !p->first_vframe_rendered) {
+		double now_w = pv_monotonic_sec();
+		if (p->first_frame_wait_start_sec <= 0.0) {
+			p->first_frame_wait_start_sec = now_w;
+		}
+		bool ring_high = (p->pcm_count >= (size_t)((PV_PCM_RING_BYTES * 3) / 4));
+		if (!ring_high && !p->video_dec_eof && (now_w - p->first_frame_wait_start_sec) < 0.25) {
+			pthread_mutex_unlock(&p->mu);
+			return 0;
+		}
+	}
+
 	size_t take = (size_t)max_bytes;
 	if (take > p->pcm_count) take = p->pcm_count;
 	size_t frame_bytes = (size_t)(p->channels > 0 ? p->channels : 1) * sizeof(int16_t);
@@ -2040,6 +2230,16 @@ int psx_preview_read_audio_pcm(psx_preview_t *p, uint8_t *out_buf, int max_bytes
 	p->pcm_head = (p->pcm_head + take) % PV_PCM_RING_BYTES;
 	p->pcm_count -= take;
 	p->audio_frames_played += (int64_t)(take / frame_bytes);
+	if (p->sample_rate > 0) {
+		int64_t raw_audio_ms = (p->audio_frames_played * 1000LL) / (int64_t)p->sample_rate;
+		int64_t delay_ms = p->audio_output_delay_ms;
+		if (delay_ms < 0) delay_ms = 0;
+		if (delay_ms > 1000) delay_ms = 1000;
+		int64_t heard_ms = raw_audio_ms - delay_ms;
+		if (heard_ms < 0) heard_ms = 0;
+		p->audio_clock_anchor_ms = heard_ms;
+		p->audio_clock_anchor_sec = pv_monotonic_sec();
+	}
 	p->current_pos_ms = get_playback_clock_ms_locked(p);
 
 	float vol = p->muted ? 0.0f : p->volume;

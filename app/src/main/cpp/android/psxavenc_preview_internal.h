@@ -22,14 +22,16 @@
 #include "psxavenc_log.h"
 
 #include <libavcodec/avcodec.h>
+#include <libavcodec/codec_desc.h>
 #include <libavformat/avformat.h>
 #include <libswresample/swresample.h>
 #include <libswscale/swscale.h>
+#include <limits.h>
 #include <pthread.h>
 
-#define PV_VPKT_CAP 16
+#define PV_VPKT_CAP 32
 #define PV_VFRAME_CAP 8
-#define PV_PCM_RING_BYTES (256 * 1024)
+#define PV_PCM_RING_BYTES (96 * 1024)
 
 typedef enum {
 	PV_STATE_IDLE = 0,
@@ -83,6 +85,7 @@ struct psx_preview_s {
 	pthread_cond_t cv_pcm_not_full;
 	pthread_cond_t cv_pcm_not_empty;
 	pthread_cond_t cv_state;
+	bool cv_state_monotonic;
 
 	pv_state_t state;
 	bool stop_req;
@@ -137,6 +140,10 @@ struct psx_preview_s {
 	int64_t data_offset;
 	uint32_t adp_block_size;
 	int cd_sectors_per_sec;
+	uint8_t primary_audio_file;
+	uint8_t primary_audio_chan;
+	bool has_primary_audio_filter;
+	int64_t video_lead_in_ms;
 
 	/* Options */
 	int scale_mode;
@@ -199,7 +206,15 @@ struct psx_preview_s {
 	int64_t clock_base_ms;
 	int64_t current_pos_ms;
 	int64_t audio_frames_played;
+	int64_t audio_output_delay_ms;
+	int64_t audio_clock_anchor_ms;
+	double audio_clock_anchor_sec;
+	double first_frame_wait_start_sec;
 	bool first_vframe_rendered;
+	bool audio_sync_pending;
+	int audio_sync_skipped_pkts;
+	int64_t video_anchor_ms;
+	int64_t last_video_pts_ms;
 
 	/* Real runtime diagnostics */
 	double init_time_ms;
@@ -226,6 +241,9 @@ int pv_pcm_push_locked(psx_preview_t *p, const uint8_t *data, size_t len);
 int pv_vpkt_push_locked(psx_preview_t *p, const uint8_t *data, size_t len, int64_t pts_ms, int w, int h, AVPacket *ff_pkt);
 void pv_clear_queues_locked(psx_preview_t *p);
 bool pv_ensure_vframe_buf(pv_vframe_t *vf, int w, int h);
+int64_t pv_frame_duration_ms(const psx_preview_t *p);
+int64_t pv_calc_next_vpts_locked(psx_preview_t *p, int64_t raw_pts_ms, bool has_pts);
+void pv_reset_audio_clock_locked(psx_preview_t *p, int64_t anchor_ms);
 const char *pv_state_name(pv_state_t st);
 
 /* FFmpeg fallback demux/decode helpers */

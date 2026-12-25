@@ -37,6 +37,7 @@ void psx_preview_get_stats_json(psx_preview_t *p, char *out_buf, size_t out_size
 void psx_preview_set_window(psx_preview_t *p, ANativeWindow *window);
 void psx_preview_set_options(psx_preview_t *p, int scale_mode, bool audio_only, bool perf_mode);
 void psx_preview_set_volume(psx_preview_t *p, float volume, bool muted);
+void psx_preview_set_audio_delay_ms(psx_preview_t *p, int64_t delay_ms);
 
 int psx_preview_start(psx_preview_t *p);
 int psx_preview_pause(psx_preview_t *p);

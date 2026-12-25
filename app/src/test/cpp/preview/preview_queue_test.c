@@ -144,6 +144,7 @@ static void test_invalid_handles_and_null_safety(void) {
 	psx_preview_set_window(NULL, NULL);
 	psx_preview_set_options(NULL, 0, false, false);
 	psx_preview_set_volume(NULL, 0.5f, false);
+	psx_preview_set_audio_delay_ms(NULL, 80);
 
 	char buf[512] = {0};
 	psx_preview_get_info_json(NULL, buf, sizeof(buf));
@@ -710,6 +711,74 @@ static void test_seek_state_and_generation_reset(void) {
 	printf("  -> PASSED: Seek clears rings immediately, bumps seek_gen, sets paused preview, and saves pending seeks.\n");
 }
 
+/* 14. Audio-master clock delay compensation, startup gate safety release, and frame-PTS helper */
+static void test_audio_delay_clock_and_startup_gate(void) {
+	printf("[TEST 14/14] Running audio-delay clock, startup gate, and frame duration tests...\n");
+	psx_preview_t *p = psx_preview_create();
+	assert(p != NULL);
+
+	/* Frame duration & missing-PTS monotonic fallback */
+	pthread_mutex_lock(&p->mu);
+	p->fps_num = 24;
+	p->fps_den = 1;
+	assert(pv_frame_duration_ms(p) == 41);
+	assert(pv_calc_next_vpts_locked(p, 0, false) == 0);
+	assert(pv_calc_next_vpts_locked(p, 0, false) == 41);
+	assert(pv_calc_next_vpts_locked(p, 120, true) == 120);
+	assert(pv_calc_next_vpts_locked(p, 0, false) == 161);
+
+	/* Audio-master clock subtracts AudioTrack buffered delay */
+	p->state = PV_STATE_PLAYING;
+	p->has_video = true;
+	p->has_audio = true;
+	p->audio_only = false;
+	p->first_vframe_rendered = true;
+	p->sample_rate = 44100;
+	p->channels = 2;
+	p->audio_frames_played = 44100; /* 1000 ms written */
+	p->clock_base_ms = 2000;        /* deliberately far ahead monotonic clock */
+	p->clock_base_sec = pv_monotonic_sec();
+	p->audio_clock_anchor_ms = 880;
+	p->audio_clock_anchor_sec = p->clock_base_sec;
+	pthread_mutex_unlock(&p->mu);
+
+	psx_preview_set_audio_delay_ms(p, 120);
+	int64_t pos_delayed = psx_preview_get_position_ms(p);
+	assert(pos_delayed >= 865 && pos_delayed <= 915);
+
+	/* Out-of-range delay values are clamped safely */
+	psx_preview_set_audio_delay_ms(p, -50);
+	assert(p->audio_output_delay_ms == 0);
+	psx_preview_set_audio_delay_ms(p, 5000);
+	assert(p->audio_output_delay_ms == 1000);
+
+	/* Startup gate holds initial audio briefly, then releases at 75% ring fill to prevent deadlock */
+	pthread_mutex_lock(&p->mu);
+	p->first_vframe_rendered = false;
+	p->first_frame_wait_start_sec = 0.0;
+	uint8_t sample_chunk[4096];
+	memset(sample_chunk, 0x11, sizeof(sample_chunk));
+	assert(pv_pcm_push_locked(p, sample_chunk, sizeof(sample_chunk)) == (int)sizeof(sample_chunk));
+	pthread_mutex_unlock(&p->mu);
+
+	uint8_t out_chunk[4096];
+	assert(psx_preview_read_audio_pcm(p, out_chunk, sizeof(out_chunk)) == 0);
+
+	pthread_mutex_lock(&p->mu);
+	size_t target_high = (PV_PCM_RING_BYTES * 3) / 4;
+	while (p->pcm_count < target_high) {
+		size_t need = target_high - p->pcm_count;
+		if (need > sizeof(sample_chunk)) need = sizeof(sample_chunk);
+		assert(pv_pcm_push_locked(p, sample_chunk, need) == (int)need);
+	}
+	pthread_mutex_unlock(&p->mu);
+
+	assert(psx_preview_read_audio_pcm(p, out_chunk, sizeof(out_chunk)) == (int)sizeof(out_chunk));
+
+	psx_preview_destroy(p);
+	printf("  -> PASSED: Audio delay compensation, startup gate safety release, and frame PTS fallback verified.\n");
+}
+
 int main(void) {
 	printf("=================================================================\n");
 	printf("PSX Preview Native Decoder C Unit Test Suite (Host & CI)\n");
@@ -728,9 +797,10 @@ int main(void) {
 	test_synthetic_strcd_forest_equivalent_probe();
 	test_mdec_sparse_idct_decode();
 	test_seek_state_and_generation_reset();
+	test_audio_delay_clock_and_startup_gate();
 
 	printf("=================================================================\n");
-	printf("ALL 13 NATIVE PREVIEW DECODER UNIT TESTS PASSED SUCCESSFULLY!\n");
+	printf("ALL 14 NATIVE PREVIEW DECODER UNIT TESTS PASSED SUCCESSFULLY!\n");
 	printf("=================================================================\n");
 	return 0;
 }

@@ -10,6 +10,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
+import android.os.Process
 import android.view.Surface
 import androidx.core.content.ContextCompat
 import com.csj486.psxencoderandroidv1.nativebridge.NativePsxAvEnc
@@ -306,9 +307,12 @@ class PreviewController(
         val safeRate = if (sampleRate in 4000..96000) sampleRate else 44100
         val safeCh = if (channels >= 2) 2 else 1
         val chMask = if (safeCh == 2) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO
-        val minBuf = AudioTrack.getMinBufferSize(safeRate, chMask, AudioFormat.ENCODING_PCM_16BIT)
-            .coerceAtLeast(4096)
-        val bufBytes = (minBuf * 2).coerceAtLeast(8192)
+        val frameBytes = safeCh * 2
+        val rawMinBuf = AudioTrack.getMinBufferSize(safeRate, chMask, AudioFormat.ENCODING_PCM_16BIT)
+            .coerceAtLeast(frameBytes * 256)
+        val minBuf = ((rawMinBuf + frameBytes - 1) / frameBytes) * frameBytes
+        val targetBuf = ((safeRate / 10) * frameBytes).coerceAtLeast(minBuf) // ~100ms target buffer
+        val bufBytes = ((targetBuf + frameBytes - 1) / frameBytes) * frameBytes
 
         val track = try {
             val attrs = AudioAttributes.Builder()
@@ -339,16 +343,32 @@ class PreviewController(
 
         audioTrack = track
         audioThreadRunning.set(true)
-        if (!audioPaused) {
-            track.play()
-        }
 
-        val chunkBytes = 4096
+        val rawChunkBytes = ((safeRate / 50) * frameBytes).coerceIn(1024, 4096) // ~20ms chunks
+        val chunkBytes = ((rawChunkBytes / frameBytes) * frameBytes).coerceAtLeast(frameBytes)
         val directBuf = ByteBuffer.allocateDirect(chunkBytes).order(ByteOrder.LITTLE_ENDIAN)
         val copyArray = ByteArray(chunkBytes)
 
         val t = Thread({
+            try {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+            } catch (_: Throwable) {}
+
             var lastEpoch = audioSeekEpoch
+            var framesWrittenToTrack = 0L
+            var trackStarted = false
+            NativePsxAvEnc.safeSetPreviewAudioDelayMs(playerHandle, 0L)
+
+            fun reportAudioDelay() {
+                try {
+                    if (track.state != AudioTrack.STATE_INITIALIZED) return
+                    val headFrames = track.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+                    val bufferedFrames = (framesWrittenToTrack - headFrames).coerceAtLeast(0L)
+                    val delayMs = ((bufferedFrames * 1000L) / safeRate).coerceIn(0L, 1000L)
+                    NativePsxAvEnc.safeSetPreviewAudioDelayMs(playerHandle, delayMs)
+                } catch (_: Throwable) {}
+            }
+
             while (audioThreadRunning.get()) {
                 val curEpoch = audioSeekEpoch
                 if (curEpoch != lastEpoch) {
@@ -358,12 +378,12 @@ class PreviewController(
                             if (track.state == AudioTrack.STATE_INITIALIZED) {
                                 track.pause()
                                 track.flush()
-                                if (!audioPaused && audioThreadRunning.get()) {
-                                    track.play()
-                                }
                             }
                         } catch (_: Throwable) {}
                     }
+                    framesWrittenToTrack = 0L
+                    trackStarted = false
+                    NativePsxAvEnc.safeSetPreviewAudioDelayMs(playerHandle, 0L)
                     continue
                 }
                 if (audioPaused) {
@@ -382,25 +402,80 @@ class PreviewController(
                     break
                 }
                 if (n == 0) {
+                    if (trackStarted) reportAudioDelay()
                     try {
-                        Thread.sleep(10)
+                        Thread.sleep(4)
                     } catch (_: InterruptedException) {
                         break
                     }
                     continue
                 }
                 if (audioSeekEpoch != lastEpoch) continue
-                directBuf.position(0)
-                directBuf.limit(n)
+
+                val alignedBytes = (n / frameBytes) * frameBytes
+                if (alignedBytes <= 0) continue
+
+                var offset = 0
+                var writeFailed = false
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    val written = track.write(directBuf, n, AudioTrack.WRITE_BLOCKING)
-                    if (written < 0) break
+                    directBuf.position(0)
+                    directBuf.limit(alignedBytes)
+                    while (offset < alignedBytes && audioThreadRunning.get() && audioSeekEpoch == lastEpoch && !audioPaused) {
+                        val written = track.write(directBuf, alignedBytes - offset, AudioTrack.WRITE_BLOCKING)
+                        if (written < 0) {
+                            writeFailed = true
+                            break
+                        }
+                        if (written == 0) {
+                            try { Thread.sleep(2) } catch (_: InterruptedException) { writeFailed = true; break }
+                        } else {
+                            offset += written
+                            framesWrittenToTrack += (written / frameBytes).toLong()
+                            if (!trackStarted) {
+                                synchronized(audioTrackLock) {
+                                    try {
+                                        if (!audioPaused && audioThreadRunning.get() && track.state == AudioTrack.STATE_INITIALIZED) {
+                                            track.play()
+                                            trackStarted = true
+                                        }
+                                    } catch (_: Throwable) {}
+                                }
+                            }
+                            reportAudioDelay()
+                        }
+                    }
                 } else {
-                    directBuf.get(copyArray, 0, n)
-                    val written = track.write(copyArray, 0, n)
-                    if (written < 0) break
+                    directBuf.position(0)
+                    directBuf.limit(alignedBytes)
+                    directBuf.get(copyArray, 0, alignedBytes)
+                    while (offset < alignedBytes && audioThreadRunning.get() && audioSeekEpoch == lastEpoch && !audioPaused) {
+                        val written = track.write(copyArray, offset, alignedBytes - offset)
+                        if (written < 0) {
+                            writeFailed = true
+                            break
+                        }
+                        if (written == 0) {
+                            try { Thread.sleep(2) } catch (_: InterruptedException) { writeFailed = true; break }
+                        } else {
+                            offset += written
+                            framesWrittenToTrack += (written / frameBytes).toLong()
+                            if (!trackStarted) {
+                                synchronized(audioTrackLock) {
+                                    try {
+                                        if (!audioPaused && audioThreadRunning.get() && track.state == AudioTrack.STATE_INITIALIZED) {
+                                            track.play()
+                                            trackStarted = true
+                                        }
+                                    } catch (_: Throwable) {}
+                                }
+                            }
+                            reportAudioDelay()
+                        }
+                    }
                 }
+                if (writeFailed) break
             }
+            NativePsxAvEnc.safeSetPreviewAudioDelayMs(playerHandle, 0L)
             synchronized(audioTrackLock) {
                 try {
                     if (track.state == AudioTrack.STATE_INITIALIZED) {

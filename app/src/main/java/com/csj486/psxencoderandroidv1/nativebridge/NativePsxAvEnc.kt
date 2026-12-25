@@ -98,6 +98,7 @@ object NativePsxAvEnc {
     @JvmStatic external fun nativeReadPreviewAudio(
         handle: Long, directBuf: ByteBuffer, maxBytes: Int
     ): Int
+    @JvmStatic external fun nativeSetPreviewAudioDelayMs(handle: Long, delayMs: Long)
 
     fun safeGetBuildInfo(): NativeBuildInfo {
         if (!isLoaded) return NativeBuildInfo(loaded = false, loadError = loadError)
@@ -419,4 +420,9 @@ object NativePsxAvEnc {
 
     fun safeReadPreviewAudio(handle: Long, directBuf: ByteBuffer, maxBytes: Int): Int =
         if (!isLoaded || handle == 0L) -1 else try { nativeReadPreviewAudio(handle, directBuf, maxBytes) } catch (_: Throwable) { -1 }
+
+    fun safeSetPreviewAudioDelayMs(handle: Long, delayMs: Long) {
+        if (!isLoaded || handle == 0L) return
+        try { nativeSetPreviewAudioDelayMs(handle, delayMs) } catch (_: Throwable) {}
+    }
 }
